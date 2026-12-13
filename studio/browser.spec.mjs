@@ -14,7 +14,9 @@ test("navigation and artifact handoff",async({page})=>{
  await page.locator("#use-artifact").click();
  await expect(page.locator("#sign-panel")).toBeVisible();
  await expect(page.locator("#key")).toHaveValue("imports/12345678-1234-1234-1234-123456789abc.ipa");
- await expect(page.locator("#fields")).toBeDisabled();
+ await expect(page.locator("#fields")).toHaveAttribute("disabled","");
+ await expect(page.locator("#password")).toBeDisabled();
+ await expect(page.locator("#appleID")).toBeDisabled();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });
 test("Codemagic application selection",async({page})=>{
