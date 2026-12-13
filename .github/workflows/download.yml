@@ -1,0 +1,16 @@
+name: Signed download tests
+on:
+  push:
+    branches: [main]
+    paths: ['cloudflare/download*','cloudflare/import.mjs','studio/studio.js','.github/workflows/download.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check cloudflare/import.mjs && node --check studio/studio.js
+      - run: node --test cloudflare/download.test.mjs
