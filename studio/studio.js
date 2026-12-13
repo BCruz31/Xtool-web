@@ -15,7 +15,7 @@ function render(s){
  $("status").textContent=s.stage.replaceAll("_"," ");
  $("progress").value=Math.max($("progress").value,stages.indexOf(s.stage));
  $("verify").hidden=s.stage!=="two_factor_required"||s.done;
- if(s.done){busy=false;clearTimeout(timer);token=null;$("cancel").disabled=true;$("fields").disabled=true;ready=false;key=s.stage==="complete"?s.key:null;$("download").disabled=$("downloadToken").disabled=!key;}
+ if(s.done){busy=false;clearTimeout(timer);token=null;$("cancel").disabled=true;$("fields").disabled=true;ready=false;key=s.stage==="complete"?s.key:null;$("download").disabled=$("downloadToken").disabled=$("install").disabled=!key;}
 }
 async function poll(){
  try{const s=await request("status",{id});render(s);if(!s.done)timer=setTimeout(poll,1000);}
@@ -23,7 +23,7 @@ async function poll(){
 }
 $("start").onsubmit=async e=>{
  e.preventDefault();if(!ready||busy)return;
- busy=true;key=null;$("download").disabled=$("downloadToken").disabled=true;$("fields").disabled=true;$("progress").value=0;
+ busy=true;key=null;$("download").disabled=$("downloadToken").disabled=$("install").disabled=true;$("fields").disabled=true;$("progress").value=0;
  const data={key:$("key").value,appleID:$("appleID").value,password:$("password").value,udid:$("udid").value,deviceName:$("deviceName").value,consent:$("consent").checked};
  $("password").value=$("token").value="";
  try{const pending=request("start",data);data.password="";id=(await pending).id;$("cancel").disabled=false;await poll();}
@@ -44,4 +44,17 @@ if(gate)gate.onclick=async()=>{
  $("notice").textContent="Storage verified. Apple authentication uses XTool and its configured third-party Anisette provider.";
  }catch{token=null;$("notice").textContent="Readiness failed. Apple credentials remain disabled.";}
  finally{gate.disabled=false;}
+};
+
+$("install").onclick=async()=>{
+ if(!key)return;
+ const access=$("downloadToken").value;$("downloadToken").value="";
+ try{
+ const r=await fetch(R2+"/signing/install?key="+encodeURIComponent(key),{method:"POST",headers:{Authorization:"Bearer "+access},redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
+ if(!r.ok)throw Error();
+ const data=await r.json(),url=new URL(data.url);
+ if(url.origin!==R2||url.pathname!=="/signing/manifest")throw Error();
+ const link=document.createElement("a");link.href="itms-services://?action=download-manifest&url="+encodeURIComponent(url.href);link.textContent="Tap to request iOS installation";link.rel="noreferrer";
+ $("status").textContent="Manifest ready. Installation is not yet verified. ";$("status").appendChild(link);
+ }catch{$("status").textContent="Unable to prepare installation manifest";}
 };
