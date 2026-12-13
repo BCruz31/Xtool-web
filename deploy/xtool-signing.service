@@ -1,0 +1,25 @@
+[Unit]
+Description=XTool private signing API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xtool
+Group=xtool
+WorkingDirectory=/opt/xtool-web/signing
+EnvironmentFile=/etc/xtool/signing.env
+ExecStart=/opt/xtool-web/.venv/bin/python /opt/xtool-web/signing/api.py
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+TasksMax=128
+MemoryMax=4G
+
+[Install]
+WantedBy=multi-user.target
