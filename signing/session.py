@@ -1,11 +1,14 @@
 """Single-job signing session, intended for a trusted local parent process."""
 import json
+import os
+import signal
+import threading
 import subprocess
 import tempfile
 from pathlib import Path
 from ipa_archive import extract_ipa, package_ipa
 
-def sign_session(binary, source, output, credentials, on_event, get_code):
+def sign_session(binary, source, output, credentials, on_event, get_code, cancel=None, timeout=300):
     # The caller must authenticate the user, obtain device-registration consent,
     # enforce a deadline, and provide trusted local paths.
     output = Path(output).resolve()
@@ -19,7 +22,23 @@ def sign_session(binary, source, output, credentials, on_event, get_code):
         request["appPath"] = str(app)
         with subprocess.Popen([str(Path(binary).resolve())], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              text=True, cwd=directory, start_new_session=True) as proc:
+                              text=True, cwd=directory, start_new_session=True,
+                              env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": directory, "LANG": "C.UTF-8"}) as proc:
+            done = threading.Event()
+            def terminate():
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            def monitor():
+                import time
+                deadline = time.monotonic() + timeout
+                while not done.wait(0.1):
+                    if time.monotonic() >= deadline or (cancel is not None and cancel.is_set()):
+                        terminate()
+                        return
+            watcher = threading.Thread(target=monitor, daemon=True)
+            watcher.start()
             signed = False
             try:
                 proc.stdin.write(json.dumps(request) + "\n")
@@ -50,6 +69,8 @@ def sign_session(binary, source, output, credentials, on_event, get_code):
                 package_ipa(root, output)
                 on_event("packaged")
             finally:
+                done.set()
                 if proc.poll() is None:
-                    proc.kill()
+                    terminate()
                     proc.wait()
+                watcher.join()
