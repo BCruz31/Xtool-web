@@ -8,7 +8,7 @@ body{background:#10141c;color:#fff;font:16px system-ui;max-width:600px;margin:au
 <label>Apple account<input id="appleID" type="email" required></label>
 <label>Password<input id="password" type="password" required></label>
 <label>Device UDID<input id="udid" required></label>
-<label>Device name<input id="deviceName" required></label>
+<label>Device name<input id="deviceName" required></label><label>Development team ID (optional)<input id="teamID" autocomplete="off" pattern="[A-Za-z0-9]{1,64}"></label>
 <label><input id="consent" type="checkbox" required> I authorize registration of this device and development signing with my Apple account.</label>
 <button>Authenticate and sign</button></fieldset></form>
 <progress id="progress" max="9" value="0"></progress><p id="status" role="status">Not connected</p>
