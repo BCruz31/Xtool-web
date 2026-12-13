@@ -15,7 +15,7 @@ async function request(action,data){
   if(action==="ready"&&res.status===503){
    const data=await res.json().catch(()=>({}));
    const checks=data.checks;
-   if(checks)throw Error(["r2_write","worker_retrieval","r2_delete","vault_configuration"].map(k=>k.replaceAll("_"," ")+": "+(["passed","failed","not_run"].includes(checks[k])?checks[k]:"unknown")).join("; "));
+   if(checks)throw Error(["r2_write","r2_read","r2_delete","vault_configuration"].map(k=>k.replaceAll("_"," ")+": "+(["passed","failed","not_run"].includes(checks[k])?checks[k]:"unknown")).join("; "));
   }
   throw Error(failure(res.status));
  }
