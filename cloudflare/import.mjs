@@ -25,7 +25,10 @@ export default {async fetch(req,env){
  let u=new URL(url),res;
  for(let i=0;i<4;i++){
  if(u.protocol!=="https:"||u.username||u.password||u.port||!allowed.has(u.hostname))return reply(400,{error:"Artifact host not approved"});
- res=await fetch(u,{redirect:"manual"});
+ const upstreamHeaders={};
+ if(u.hostname==="api.codemagic.io"&&/^\/artifacts\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[^/]+\.(ipa|zip)$/i.test(u.pathname)&&env.CODEMAGIC_API_TOKEN)upstreamHeaders["x-auth-token"]=env.CODEMAGIC_API_TOKEN;
+ if(u.hostname==="api.codemagic.io"&&!u.pathname.startsWith("/artifacts/"))return reply(400,{error:"Only artifact downloads are permitted"});
+ res=await fetch(u,{redirect:"manual",headers:upstreamHeaders});
  if(res.status>=300&&res.status<400){const loc=res.headers.get("Location");await res.body?.cancel();u=new URL(loc,u);continue;}break;
  }
  if(!res?.ok||!res.body){const status=res?.status||0;await res?.body?.cancel();return reply(502,{error:"Artifact unavailable",upstreamStatus:status,hint:status===401||status===403?"Download requires authorization or link has expired":status===404||status===410?"Artifact missing or expired":status>=300&&status<400?"Redirect limit reached":"Upstream download failed"});}
