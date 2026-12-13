@@ -2,6 +2,21 @@ import Foundation
 import XKit
 import Dependencies
 
+struct WebSigningInfoManager: SigningInfoManager {
+    func info(forIdentityID identityID: String) throws -> SigningInfo? {
+        emit("identity_load", ["identity": identityID])
+        guard let reply = readLine() else { fatalError("Identity storage unavailable") }
+        if reply == "missing" { return nil }
+        guard let data = Data(base64Encoded: reply), let info = try? PropertyListDecoder().decode(SigningInfo.self, from: data) else { fatalError("Identity storage unavailable") }
+        return info
+    }
+    func setInfo(_ info: SigningInfo?, forIdentityID identityID: String) throws {
+        guard let info, let data = try? PropertyListEncoder().encode(info) else { fatalError("Invalid signing identity") }
+        emit("identity_save", ["identity": identityID, "data": data.base64EncodedString()])
+        guard readLine() == "saved" else { fatalError("Identity storage unavailable") }
+    }
+}
+
 // Private, single-job subprocess protocol. No network listener.
 // The parent must validate/extract the IPA into a private job directory.
 struct SigningRequest: Decodable {
@@ -44,6 +59,7 @@ enum XToolWebSigningMain {
         }
         prepareDependencies {
             $0.keyValueStorage = MemoryKeyValueStorage()
+            $0.signingInfoManager = WebSigningInfoManager()
         }
         do {
             guard let line = readLine(), line.utf8.count <= 16384 else { throw SigningFailure.invalidInput }
