@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>XTool Signing Studio</title><style>
+body{background:#10141c;color:#fff;font:16px system-ui;max-width:600px;margin:auto;padding:24px}input,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0 16px;font:inherit}input[type=checkbox]{width:auto}a{color:#a8cfff}progress{width:100%}button:disabled{opacity:.5}
+</style></head><body><a href="../import/">Import IPA</a><h1>Signing Studio</h1><p id="notice">Signing service not yet configured. Do not enter real Apple credentials.</p>
+<form id="start" autocomplete="off"><fieldset id="fields" disabled>
+<label>Signing access token<input id="token" type="password" required></label>
+<label>R2 unsigned artifact key<input id="key" required placeholder="imports/… .ipa"></label>
+<label>Apple account<input id="appleID" type="email" required></label>
+<label>Password<input id="password" type="password" required></label>
+<label>Device UDID<input id="udid" required></label>
+<label>Device name<input id="deviceName" required></label>
+<label><input id="consent" type="checkbox" required> I authorize registration of this device and development signing with my Apple account.</label>
+<button>Authenticate and sign</button></fieldset></form>
+<progress id="progress" max="9" value="0"></progress><p id="status" role="status">Not connected</p>
+<form id="verify" hidden autocomplete="off"><label>Apple verification code<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label><button>Submit code</button></form>
+<button id="cancel" disabled>Cancel signing</button><label>R2 download access token<input id="downloadToken" type="password" disabled></label><button id="download" disabled>Download signed IPA</button>
+<script src="studio.js"></script></body></html>
