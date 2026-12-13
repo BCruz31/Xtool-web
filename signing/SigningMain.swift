@@ -77,8 +77,8 @@ enum XToolWebSigningMain {
                 targetDevice: .init(udid: request.udid, name: request.deviceName))
             emit("provisioning")
             let signer = AutoSigner(context: context, confirmRevocation: { _ in false })
-            let bundle = try await signer.sign(app: app, status: { _ in }, progress: { _ in },
-                didProvision: { emit("provisioned") })
+            let bundle = try await signer.sign(app: app, status: { @Sendable _ in }, progress: { _ in },
+                didProvision: { @Sendable in emit("provisioned") })
             emit("signed", ["bundleID": bundle])
         } catch {
             // Do not serialize upstream errors: they can contain sensitive account data.
