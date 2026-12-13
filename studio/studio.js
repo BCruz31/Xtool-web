@@ -58,3 +58,25 @@ $("install").onclick=async()=>{
  $("status").textContent="Manifest ready. Installation is not yet verified. ";$("status").appendChild(link);
  }catch{$("status").textContent="Unable to prepare installation manifest";}
 };
+
+if(gate){
+ const preview=document.createElement("button");
+ preview.type="button";preview.textContent="Preview imported application";
+ const result=document.createElement("div");
+ gate.after(preview,result);
+ preview.onclick=async()=>{
+  if(busy)return;
+  preview.disabled=true;result.textContent="Inspecting application…";
+  try{
+   const access=token||$("ready-token").value;
+   const res=await fetch(API+"/signing/preview",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({key:$("key").value}),redirect:"error",cache:"no-store"});
+   if(!res.ok)throw Error();
+   const m=await res.json();
+   result.textContent=[m.name,m.version,m.bundle].filter(Boolean).join(" · ");
+   if(typeof m.icon==="string"&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(m.icon)){
+    const img=document.createElement("img");img.src=m.icon;img.alt="Original application icon";img.width=80;img.height=80;result.prepend(img);
+   }else result.append(document.createTextNode(" — Icon preview unavailable; compiled assets may be present."));
+  }catch{result.textContent="Application preview unavailable.";}
+  finally{preview.disabled=false;}
+ };
+}
