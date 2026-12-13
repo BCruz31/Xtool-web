@@ -59,17 +59,21 @@ def extract_ipa(source, destination):
 
 def package_ipa(root, output):
     root, output = Path(root), Path(output)
+    created = False
     try:
-        with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-            for path in sorted(root.rglob("*")):
-                if path.is_symlink() or not (path.is_dir() or path.is_file()):
-                    raise ValueError("Unsafe output entry")
-                archive.write(path, path.relative_to(root).as_posix())
+        with output.open("xb") as handle:
+            created = True
+            with zipfile.ZipFile(handle, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+                for path in sorted(root.rglob("*")):
+                    if path.is_symlink() or not (path.is_dir() or path.is_file()):
+                        raise ValueError("Unsafe output entry")
+                    archive.write(path, path.relative_to(root).as_posix())
         with zipfile.ZipFile(output) as archive:
             if archive.testzip() is not None:
                 raise ValueError("Corrupt output")
         if output.stat().st_size > MAX_ARCHIVE:
             raise ValueError("Output too large")
     except Exception:
-        output.unlink(missing_ok=True)
+        if created:
+            output.unlink(missing_ok=True)
         raise
