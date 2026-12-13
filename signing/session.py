@@ -1,5 +1,7 @@
 """Single-job signing session, intended for a trusted local parent process."""
 import json
+import base64
+from identity_vault import IdentityVault
 import os
 import signal
 import threading
@@ -11,6 +13,13 @@ from ipa_archive import extract_ipa, package_ipa
 def sign_session(binary, source, output, credentials, on_event, get_code, cancel=None, timeout=300):
     # The caller must authenticate the user, obtain device-registration consent,
     # enforce a deadline, and provide trusted local paths.
+    import boto3
+    from botocore.config import Config
+    vault = IdentityVault(boto3.client("s3", endpoint_url="https://3f06e212924ca5f493f4929284435c2c.r2.cloudflarestorage.com",
+        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"], aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+        region_name="auto", config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=10, retries={"max_attempts":1})),
+        base64.b64decode(os.environ["SIGNING_VAULT_KEY"], validate=True))
+    account = credentials["appleID"].strip().casefold()
     output = Path(output).resolve()
     if output.exists():
         raise FileExistsError(output)
@@ -49,6 +58,20 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
                         continue
                     event = json.loads(line[len("XTOOL_WEB "):])
                     name = event.get("event")
+                    if name in {"identity_load", "identity_save"}:
+                        identity = event.get("identity")
+                        if not isinstance(identity, str) or not 0 < len(identity) <= 256:
+                            raise ValueError("Invalid signing identity")
+                        scope = json.dumps([account, identity], separators=(",", ":"))
+                        if name == "identity_load":
+                            record = vault.load(scope)
+                            reply = "missing" if record is None else base64.b64encode(record).decode("ascii")
+                        else:
+                            vault.save(scope, base64.b64decode(event["data"], validate=True))
+                            reply = "saved"
+                        proc.stdin.write(reply + "\\n")
+                        proc.stdin.flush()
+                        continue
                     if name not in {"authenticating", "two_factor_required", "authenticated",
                                     "provisioning", "provisioned", "signed", "failed"}:
                         continue
