@@ -10,12 +10,13 @@ import tempfile
 from pathlib import Path
 from ipa_archive import extract_ipa, package_ipa
 
-def sign_session(binary, source, output, credentials, on_event, get_code, cancel=None, timeout=300):
+def sign_session(binary, source, output, credentials, on_event, get_code, cancel=None, timeout=300, vault=None):
     # The caller must authenticate the user, obtain device-registration consent,
     # enforce a deadline, and provide trusted local paths.
-    import boto3
-    from botocore.config import Config
-    vault = IdentityVault(boto3.client("s3", endpoint_url="https://3f06e212924ca5f493f4929284435c2c.r2.cloudflarestorage.com",
+    if vault is None:
+        import boto3
+        from botocore.config import Config
+        vault = IdentityVault(boto3.client("s3", endpoint_url="https://3f06e212924ca5f493f4929284435c2c.r2.cloudflarestorage.com",
         aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"], aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
         region_name="auto", config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=10, retries={"max_attempts":1})),
         base64.b64decode(os.environ["SIGNING_VAULT_KEY"], validate=True))
@@ -69,7 +70,7 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
                         else:
                             vault.save(scope, base64.b64decode(event["data"], validate=True))
                             reply = "saved"
-                        proc.stdin.write(reply + "\\n")
+                        proc.stdin.write(reply + "\n")
                         proc.stdin.flush()
                         continue
                     if name not in {"authenticating", "two_factor_required", "authenticated",
