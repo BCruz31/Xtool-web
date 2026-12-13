@@ -97,3 +97,37 @@ if(gate){
   finally{preview.disabled=false;}
  };
 }
+
+if(gate){
+ const recovery=document.createElement("section");
+ const label=document.createElement("label");label.textContent="Recover uploaded IPA — XTool access token";
+ const access=document.createElement("input");access.type="password";access.autocomplete="off";label.append(access);
+ const find=document.createElement("button");find.type="button";find.textContent="Find uploaded applications";
+ const status=document.createElement("p");status.setAttribute("role","status");
+ const results=document.createElement("div");
+ recovery.append(label,find,status,results);gate.before(recovery);
+ find.onclick=async()=>{
+  if(busy)return;
+  const secret=access.value.trim();if(!secret){status.textContent="Enter your XTool access token.";return;}
+  find.disabled=true;access.value="";results.replaceChildren();status.textContent="Searching private storage…";
+  try{
+   let cursor=null,count=0;
+   for(let page=0;page<10;page++){
+    const url=new URL(R2+"/artifacts/imports");if(cursor)url.searchParams.set("cursor",cursor);
+    const res=await fetch(url,{headers:{Authorization:"Bearer "+secret},redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
+    if(!res.ok)throw Error(res.status===401?"XTool access token rejected":"Artifact recovery failed ("+res.status+")");
+    const data=await res.json();
+    for(const item of data.artifacts){
+     if(!artifactPattern.test(item.key))continue;
+     const b=document.createElement("button");b.type="button";
+     b.textContent=new Date(item.uploaded).toLocaleString()+" · "+(item.bytes/1048576).toFixed(1)+" MiB · "+item.key;
+     b.onclick=()=>{if(busy)return;artifactField.value=item.key;artifactField.dispatchEvent(new Event("input"));status.textContent="Artifact selected. Verify its application metadata before signing.";};
+     results.append(b);count++;
+    }
+    cursor=data.cursor;if(!cursor)break;
+   }
+   status.textContent=count?count+" stored artifact(s). Select by upload date and size."+(cursor?" Listing limited to first 1000 objects.":""):"No uploaded artifacts found.";
+  }catch(e){status.textContent=e instanceof TypeError?"Unable to reach private storage":e.message;}
+  finally{find.disabled=false;}
+ };
+}
