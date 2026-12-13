@@ -23,6 +23,14 @@ jobs:
       - name: Prepare isolated adapter build
         run: |
           test "$(git -C upstream rev-parse HEAD)" = 27c3022a2c029a18c3ce25915b4233caf823d6a0
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("upstream/Sources/XKit/Signer/SigningContext.swift")
+          s = p.read_text()
+          old = "        public var name: String\n"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, old + "\n        public init(udid: String, name: String) {\n            self.udid = udid\n            self.name = name\n        }\n"))
+          PY
           cp signing/SigningMain.swift upstream/Sources/xtool/XTool.swift
       - name: Compile and smoke test adapter
         working-directory: upstream
