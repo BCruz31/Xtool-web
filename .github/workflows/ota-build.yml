@@ -1,0 +1,24 @@
+name: OTA unsigned test build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile test
+        run: bash ota/build.sh
+      - name: Verify package
+        run: |
+          xcrun lipo -verify_arch arm64 ota/build/Payload/XToolTest.app/XToolTest
+          xcrun vtool -show-build ota/build/Payload/XToolTest.app/XToolTest
+          unzip -t ota/build/XToolTest-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XToolTest-unsigned
+          path: ota/build/XToolTest-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 1
