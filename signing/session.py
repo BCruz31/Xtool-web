@@ -8,6 +8,7 @@ import threading
 import subprocess
 import tempfile
 from pathlib import Path
+from app_icons import inspect_app, verify_icons
 from ipa_archive import extract_ipa, package_ipa
 
 def sign_session(binary, source, output, credentials, on_event, get_code, cancel=None, timeout=300, vault=None):
@@ -27,6 +28,7 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
     with tempfile.TemporaryDirectory(prefix="xtool-sign-") as directory:
         root = Path(directory) / "archive"
         app = extract_ipa(source, root)
+        icons = inspect_app(app)
         request = {k: credentials[k] for k in ("appleID", "password", "udid", "deviceName")}
         request["teamID"] = credentials.get("teamID")
         request["appPath"] = str(app)
@@ -89,6 +91,7 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
                     raise RuntimeError("Signing failed")
                 if not (app / "embedded.mobileprovision").is_file() or not (app / "_CodeSignature" / "CodeResources").is_file():
                     raise RuntimeError("Missing signing output")
+                verify_icons(icons, app)
                 on_event("packaging")
                 package_ipa(root, output)
                 on_event("packaged")
