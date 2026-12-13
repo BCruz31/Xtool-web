@@ -1,0 +1,29 @@
+{$SIGNING_HOST} {
+    header Cache-Control "no-store"
+    @preflight {
+        method OPTIONS
+        path /signing/*
+        header Origin https://bcruz31.github.io
+    }
+    handle @preflight {
+        header Access-Control-Allow-Origin https://bcruz31.github.io
+        header Access-Control-Allow-Methods "POST, OPTIONS"
+        header Access-Control-Allow-Headers "Authorization, Content-Type"
+        respond "" 204
+    }
+    @api {
+        method POST
+        path /signing/start /signing/status /signing/2fa /signing/cancel
+        header Origin https://bcruz31.github.io
+    }
+    handle @api {
+        header Access-Control-Allow-Origin https://bcruz31.github.io
+        request_body {
+            max_size 16KB
+        }
+        reverse_proxy 127.0.0.1:8788
+    }
+    handle {
+        respond "Not found" 404
+    }
+}
