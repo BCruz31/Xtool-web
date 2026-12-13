@@ -1,4 +1,4 @@
-import {issueDownload,serveDownload} from "./download.mjs";
+import {issueDownload,serveDownload,issueInstall,serveManifest} from "./download.mjs";
 import {studio} from "./studio.mjs";
 import {signingArtifact} from "./signing-artifact.mjs";
 import {upload} from "./upload.mjs";
@@ -10,15 +10,18 @@ export default {async fetch(req,env){
  if(req.method==="GET"&&path==="/health")return reply(200,{status:"reachable"});
  if(path==="/internal/signing/artifact")return signingArtifact(req,env);
  if(req.method==="GET"&&path==="/signing/file")return serveDownload(req,env,reply);
+ if(req.method==="GET"&&path==="/signing/manifest")return serveManifest(req,env,reply);
+ const install=req.method==="POST"&&path==="/signing/install";
  const link=req.method==="POST"&&path==="/signing/link";
  const building=req.method==="POST"&&["/studio/apps","/studio/app","/studio/start","/studio/status","/studio/actions","/studio/cancel","/studio/artifact"].includes(path);
  const downloading=req.method==="GET"&&path==="/signing/download";
  const probe=req.method==="POST"&&path==="/health";
  const uploading=req.method==="POST"&&["/upload/start","/upload/part","/upload/complete","/upload/abort"].includes(path);
- if(!link&&!building&&!downloading&&!probe&&!uploading&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
+ if(!install&&!link&&!building&&!downloading&&!probe&&!uploading&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
  if(!env.XTOOL_API_TOKEN||env.XTOOL_API_TOKEN.length<32||!env.ARTIFACTS)return reply(503,{error:"Not configured"});
  const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
  const a=await hash(req.headers.get("Authorization")||""),b=await hash("Bearer "+env.XTOOL_API_TOKEN);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply(401,{error:"Unauthorized"});
+ if(install)return issueInstall(req,env,reply);
  if(link)return issueDownload(req,env,reply);
  if(building)return studio(req,env,reply,path);
  if(downloading){
