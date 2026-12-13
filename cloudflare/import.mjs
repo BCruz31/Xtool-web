@@ -11,16 +11,26 @@ export default {async fetch(req,env){
  if(path==="/internal/signing/artifact")return signingArtifact(req,env);
  if(req.method==="GET"&&path==="/signing/file")return serveDownload(req,env,reply);
  if(req.method==="GET"&&path==="/signing/manifest")return serveManifest(req,env,reply);
+ const recovery=req.method==="GET"&&path==="/artifacts/imports";
  const install=req.method==="POST"&&path==="/signing/install";
  const link=req.method==="POST"&&path==="/signing/link";
  const building=req.method==="POST"&&["/studio/apps","/studio/app","/studio/start","/studio/status","/studio/actions","/studio/cancel","/studio/artifact"].includes(path);
  const downloading=req.method==="GET"&&path==="/signing/download";
  const probe=req.method==="POST"&&path==="/health";
  const uploading=req.method==="POST"&&["/upload/start","/upload/part","/upload/complete","/upload/abort"].includes(path);
- if(!install&&!link&&!building&&!downloading&&!probe&&!uploading&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
+ if(!recovery&&!install&&!link&&!building&&!downloading&&!probe&&!uploading&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
  if(!env.XTOOL_API_TOKEN||env.XTOOL_API_TOKEN.length<32||!env.ARTIFACTS)return reply(503,{error:"Not configured"});
  const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
  const a=await hash(req.headers.get("Authorization")||""),b=await hash("Bearer "+env.XTOOL_API_TOKEN);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply(401,{error:"Unauthorized"});
+ if(recovery){
+  try{
+   const cursor=new URL(req.url).searchParams.get("cursor")||undefined;
+   if(cursor&&cursor.length>4096)return reply(400,{error:"Invalid cursor"});
+   const page=await env.ARTIFACTS.list({prefix:"imports/",limit:100,cursor});
+   const artifacts=page.objects.filter(o=>/^imports\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.ipa$/i.test(o.key)&&o.size>32).map(o=>({key:o.key,bytes:o.size,uploaded:o.uploaded.toISOString()}));
+   return reply(200,{artifacts,cursor:page.truncated?page.cursor:null});
+  }catch{return reply(503,{error:"Artifact listing unavailable"});}
+ }
  if(install)return issueInstall(req,env,reply);
  if(link)return issueDownload(req,env,reply);
  if(building)return studio(req,env,reply,path);
