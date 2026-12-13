@@ -40,6 +40,11 @@ class Service:
             if not isinstance(v,str) or not 0 < len(v) <= 1024:
                 raise ValueError("Invalid credentials")
             credentials[k] = v
+        team = data.get("teamID")
+        if team is not None:
+            if not isinstance(team,str) or not re.fullmatch(r"[A-Za-z0-9]{1,64}",team):
+                raise ValueError("Invalid team identifier")
+            credentials["teamID"] = team
         with self.lock:
             if self.job and not self.job.done:
                 raise RuntimeError("Signing busy")
