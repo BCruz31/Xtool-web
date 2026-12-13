@@ -1,0 +1,25 @@
+name: Native XTool Linux verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/xtool-linux.yml'
+permissions:
+  contents: read
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout pinned upstream XTool
+        uses: actions/checkout@v6
+        with:
+          repository: xtool-org/xtool
+          ref: 27c3022a2c029a18c3ce25915b4233caf823d6a0
+          persist-credentials: false
+      - name: Verify upstream revision
+        run: test "$(git rev-parse HEAD)" = 27c3022a2c029a18c3ce25915b4233caf823d6a0
+      - name: Build and test original native dependencies
+        run: |
+          docker compose run --build -e XTL_CI=1 xtool bash -c "swift build --product xtool && .build/debug/xtool --help && swift test"
