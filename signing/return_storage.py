@@ -45,8 +45,8 @@ def return_signed_ipa(source, client=None):
         client = r2_client()
     bucket = "xtool112"
     key = "signed/" + str(uuid.uuid4()) + ".ipa"
+    metadata = bundle_metadata(source)
     try:
-        metadata = bundle_metadata(source)
         with zipfile.ZipFile(source) as archive:
             has_png = any(n.endswith(".png") for n in archive.namelist())
         if has_png:

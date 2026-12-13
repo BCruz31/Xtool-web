@@ -43,6 +43,8 @@ def extract_ipa(source, destination):
         apps = list((destination / "Payload").glob("*.app"))
         if len(apps) != 1 or not apps[0].is_dir():
             raise ValueError("Expected exactly one application")
+        if (apps[0] / "Info.plist").stat().st_size > 1024**2:
+            raise ValueError("Oversized bundle metadata")
         with (apps[0] / "Info.plist").open("rb") as f:
             info = plistlib.load(f)
         executable = info.get("CFBundleExecutable")

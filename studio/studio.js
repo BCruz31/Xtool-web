@@ -306,5 +306,4 @@ $("links").onclick = async () => {
     $("status").textContent = "Unable to prepare links. Try again.";
   }
 };
-check();
-recover();
+check().then(recover);

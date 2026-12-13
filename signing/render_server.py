@@ -1,5 +1,6 @@
 """Render TLS ingress adapter; existing signing API stays unchanged."""
 
+import re
 import os
 import json
 import base64
@@ -9,7 +10,7 @@ import hmac
 import tempfile
 import uuid
 from pathlib import Path
-from storage import download_artifact, r2_client
+from storage import BUCKET, download_artifact, r2_client
 import subprocess
 from http.server import ThreadingHTTPServer
 from api import Service, handler
@@ -107,7 +108,7 @@ def make_handler(service, token, probe=storage_probe):
     sessions = auth.Sessions()
     lock = threading.Lock()
     limits = {}
-    manifests = {}
+    tickets = {}
 
     class RenderHandler(handler(service, token)):
         timeout = 30
@@ -158,7 +159,54 @@ def make_handler(service, token, probe=storage_probe):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def do_HEAD(self):
+            if self.path.startswith(("/file/", "/manifest/")):
+                return self.do_GET()
+            self.send_error(404)
+
+        def stream(self, key):
+            args = {"Bucket": BUCKET, "Key": key}
+            if "Range" in self.headers and self.command != "HEAD":
+                value = self.headers["Range"]
+                if not re.fullmatch(
+                    r"bytes=(?:[0-9]{1,10}-[0-9]{0,10}|-[0-9]{1,10})", value
+                ):
+                    return self.send_error(416)
+                args["Range"] = value
+            try:
+                client = r2_client()
+                obj = (
+                    client.head_object(**args)
+                    if self.command == "HEAD"
+                    else client.get_object(**args)
+                )
+            except Exception:
+                return self.send_error(416 if "Range" in args else 502)
+            body = obj.get("Body")
+            try:
+                self.send_response(206 if "ContentRange" in obj else 200)
+                if "ContentRange" in obj:
+                    self.send_header("Content-Range", obj["ContentRange"])
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(obj["ContentLength"]))
+                if key.endswith(".png"):
+                    self.send_header("Content-Type", "image/png")
+                else:
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header(
+                        "Content-Disposition", 'attachment; filename="XTool-signed.ipa"'
+                    )
+                self.end_headers()
+                if body is not None:
+                    while chunk := body.read(256 * 1024):
+                        self.wfile.write(chunk)
+            finally:
+                if body is not None:
+                    body.close()
 
         def do_GET(self):
             path = urlsplit(self.path).path
@@ -188,10 +236,12 @@ def make_handler(service, token, probe=storage_probe):
                     return self.redirect("/", **{LOGIN: new, STATE: ""})
                 except Exception:
                     return self.redirect("/?failed", **{STATE: ""})
-            if path.startswith("/manifest/"):
+            if path.startswith(("/manifest/", "/file/")):
                 with lock:
-                    expires, body = manifests.get(path, (0, None))
+                    expires, body = tickets.get(path, (0, None))
                 if expires > time.monotonic():
+                    if path.startswith("/file/"):
+                        return self.stream(body)
                     return self.send_bytes("application/xml", body)
                 return self.reply(404, {"error": "Link expired"})
             if path == "/":
@@ -283,14 +333,24 @@ def make_handler(service, token, probe=storage_probe):
                     job = service.action("status", data)
                     if not job["done"] or job["stage"] != "complete":
                         raise ValueError()
-                    url, manifest = delivery(r2_client(), job["key"])
+                    # S3 presigned URLs include the R2 access key ID. Keep it server-side.
+                    files = {}
+
+                    def link(key):
+                        path = "/file/" + secrets.token_urlsafe(32) + Path(key).suffix
+                        files[path] = key
+                        return auth.ORIGIN + path
+
+                    url, manifest = delivery(r2_client(), job["key"], link)
                     path = "/manifest/" + secrets.token_urlsafe(32) + ".plist"
                     with lock:
                         now = time.monotonic()
-                        for old in list(manifests):
-                            if manifests[old][0] <= now:
-                                del manifests[old]
-                        manifests[path] = (now + 300, manifest)
+                        for old in list(tickets):
+                            if tickets[old][0] <= now:
+                                del tickets[old]
+                        tickets[path] = (now + 300, manifest)
+                        for filename, key in files.items():
+                            tickets[filename] = (now + 600, key)
                     return self.reply(
                         200, {"download": url, "manifest": auth.ORIGIN + path}
                     )

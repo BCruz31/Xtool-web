@@ -2,6 +2,7 @@ import base64
 import datetime
 import http.client
 import json
+import io
 import os
 import plistlib
 import threading
@@ -34,8 +35,12 @@ class OwnerTests(unittest.TestCase):
     @patch("owner_auth.github_profile")
     def test_http(self, profile):
         profile.return_value = {"id": auth.OWNER_ID}
+        service = Mock()
+        service.action.return_value = dict(
+            done=True, stage="complete", key="signed/" + "a" * 36 + ".ipa"
+        )
         server = ThreadingHTTPServer(
-            ("127.0.0.1", 0), make_handler(Mock(), "z" * 32, lambda: None)
+            ("127.0.0.1", 0), make_handler(service, "z" * 32, lambda: None)
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -90,6 +95,24 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(
             call("/signing/ready", session, True, **headers)[0].status, 200
         )
+        with patch("render_server.r2_client") as factory:
+            client = factory.return_value
+            client.head_object.return_value = {
+                "Metadata": {"bundle": "org.app", "version": "1", "icon": "png"}
+            }
+            client.get_object.return_value = {
+                "ContentLength": 3,
+                "Body": io.BytesIO(b"ipa"),
+            }
+            links = json.loads(call("/signing/links", session, True, **headers)[1])
+            manifest = urlsplit(links["manifest"]).path
+            download = urlsplit(links["download"]).path
+            self.assertEqual(call(download)[1], b"ipa")
+            self.assertIn(links["download"].encode(), call(manifest)[1])
+            self.assertEqual(call(download + "x")[0].status, 404)
+            with patch("render_server.time.monotonic", return_value=10**12):
+                self.assertEqual(call(download)[0].status, 404)
+                self.assertEqual(call(manifest)[0].status, 404)
         self.assertIn(
             "Max-Age=0",
             call("/logout", session, True, **headers)[0].getheader("Set-Cookie"),
@@ -147,14 +170,13 @@ class OwnerTests(unittest.TestCase):
         client.head_object.return_value = {
             "Metadata": {"bundle": "org.app", "version": "1", "icon": "png"}
         }
-        client.generate_presigned_url.side_effect = [
-            "https://example.com/app",
-            "https://example.com/icon",
-        ]
-        url, body = delivery(client, key.replace("imports", "signed"))
+        link = Mock(
+            side_effect=[
+                "https://example.com/app",
+                "https://example.com/icon",
+            ]
+        )
+        url, body = delivery(client, key.replace("imports", "signed"), link)
         assets = plistlib.loads(body)["items"][0]["assets"]
         self.assertEqual(assets[0]["url"], url)
         self.assertEqual(assets[1]["kind"], "display-image")
-        self.assertEqual(
-            client.generate_presigned_url.call_args.kwargs["ExpiresIn"], 600
-        )

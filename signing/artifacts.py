@@ -83,14 +83,9 @@ def upload(client, login, action, headers, body):
     return {"key": key}
 
 
-def delivery(client, key):
+def delivery(client, key, link):
     if not re.fullmatch(r"signed/[a-f0-9-]{36}\.ipa", key):
         raise ValueError()
-
-    def link(path):
-        return client.generate_presigned_url(
-            "get_object", Params={"Bucket": BUCKET, "Key": path}, ExpiresIn=600
-        )
 
     meta = client.head_object(Bucket=BUCKET, Key=key)["Metadata"]
     url = link(key)
