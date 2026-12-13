@@ -31,7 +31,7 @@ $("start").onsubmit=async e=>{
 };
 $("verify").onsubmit=async e=>{e.preventDefault();const code=$("code").value;$("code").value="";try{await request("2fa",{id,code});$("verify").hidden=true;}catch{$("status").textContent="Verification submission failed";}};
 $("cancel").onclick=async()=>{try{await request("cancel",{id});$("status").textContent="Cancellation requested";}catch{$("status").textContent="Cancellation request failed";}};
-$("download").onclick=async()=>{if(!key)return;const access=$("downloadToken").value;$("downloadToken").value="";try{const r=await fetch(R2+"/signing/download?key="+encodeURIComponent(key),{headers:{Authorization:"Bearer "+access},redirect:"error",cache:"no-store"});if(!r.ok)throw Error();const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download="Legacy-signed.ipa";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch{$("status").textContent="Download failed";}};
+$("download").onclick=async()=>{if(!key)return;const access=$("downloadToken").value;$("downloadToken").value="";try{const r=await fetch(R2+"/signing/link?key="+encodeURIComponent(key),{method:"POST",headers:{Authorization:"Bearer "+access},redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});if(!r.ok)throw Error();const data=await r.json();const url=new URL(data.url);if(url.origin!==R2||url.pathname!=="/signing/file")throw Error();const a=document.createElement("a");a.href=url.href;a.rel="noreferrer";a.click();$("status").textContent="Download requested. Check Safari downloads.";}catch{$("status").textContent="Download failed";}};
 const gate=document.getElementById("sign-ready");
 if(gate)gate.onclick=async()=>{
  if(busy)return;
