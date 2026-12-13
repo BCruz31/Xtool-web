@@ -2,12 +2,36 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Private IPA import</title>
 <style>body{font:16px system-ui;background:#10141c;color:white;max-width:640px;margin:auto;padding:24px}label,input,button{display:block;width:100%;box-sizing:border-box;margin:12px 0;padding:10px}pre{white-space:pre-wrap}</style>
 <h1>Private IPA import</h1><p>Connected to XTool's dedicated Worker. No Codemagic API token needed.</p>
-<form autocomplete="off"><label>XTool access token<input name="token" type="password" required></label><button type="button" id="check">Check authentication and storage</button><label>Temporary Codemagic download URL<input name="url" type="password" required></label><button id="import" disabled>Import IPA</button></form><pre id="status" role="status"></pre>
+<form autocomplete="off"><label>XTool access token<input name="token" type="password" required></label><button type="button" id="check">Check authentication and storage</button><label>Temporary Codemagic download URL<input name="url" type="password" required></label><button id="import" disabled>Import IPA</button></form><section><h2>Upload from Files</h2><input id="file" type="file" accept=".ipa,.zip,application/octet-stream,application/zip"><button id="upload" disabled>Upload IPA</button><button id="cancel" disabled>Cancel upload</button><progress id="progress" max="100" value="0" style="width:100%"></progress><p id="amount" role="status"></p></section><pre id="status" role="status"></pre>
 <script>
 const origin="https://xtool-import.earth2city.workers.dev",form=document.querySelector("form"),status=document.querySelector("#status"),submit=document.querySelector("#import"),check=document.querySelector("#check");
 let verifiedToken=null;
-form.elements.token.oninput=()=>{verifiedToken=null;submit.disabled=true};
+const upload=document.querySelector("#upload"),cancel=document.querySelector("#cancel"),file=document.querySelector("#file"),progress=document.querySelector("#progress"),amount=document.querySelector("#amount");let busy=false,controller=null;
+form.elements.token.oninput=()=>{verifiedToken=null;submit.disabled=true;upload.disabled=true};
 async function request(path,token,body){const r=await fetch(origin+path,{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});return {ok:r.ok,data:await r.json()}}
-check.onclick=async()=>{const token=form.elements.token.value;verifiedToken=null;submit.disabled=true;check.disabled=true;try{status.textContent="Checking…";const r=await request("/health",token,{});status.textContent=JSON.stringify(r.data,null,2);if(r.ok&&r.data.authentication==="passed"&&r.data.storage==="passed"&&form.elements.token.value===token){verifiedToken=token;submit.disabled=false}}catch{status.textContent="Health check failed"}finally{check.disabled=false}};
-form.onsubmit=async e=>{e.preventDefault();if(!verifiedToken||verifiedToken!==form.elements.token.value)return;submit.disabled=true;check.disabled=true;try{status.textContent="Importing…";const r=await request("/import",verifiedToken,{url:form.elements.url.value});status.textContent=JSON.stringify(r.data,null,2)}catch{status.textContent="Import failed"}finally{verifiedToken=null;form.elements.token.value="";form.elements.url.value="";check.disabled=false}};
+check.onclick=async()=>{const token=form.elements.token.value;verifiedToken=null;submit.disabled=true;upload.disabled=true;check.disabled=true;try{status.textContent="Checking…";const r=await request("/health",token,{});status.textContent=JSON.stringify(r.data,null,2);if(r.ok&&r.data.authentication==="passed"&&r.data.storage==="passed"&&form.elements.token.value===token){verifiedToken=token;submit.disabled=false;upload.disabled=false}}catch{status.textContent="Health check failed"}finally{check.disabled=false}};
+form.onsubmit=async e=>{e.preventDefault();if(!verifiedToken||verifiedToken!==form.elements.token.value)return;submit.disabled=true;upload.disabled=true;check.disabled=true;try{status.textContent="Importing…";const r=await request("/import",verifiedToken,{url:form.elements.url.value});status.textContent=JSON.stringify(r.data,null,2)}catch{status.textContent="Import failed"}finally{verifiedToken=null;form.elements.token.value="";form.elements.url.value="";check.disabled=false}};
+async function send(path,token,body,session,signal){
+ const headers={"Authorization":"Bearer "+token,"Content-Type":body instanceof Blob?"application/octet-stream":"application/json"};
+ if(session)headers["X-Upload-Session"]=session;
+ const r=await fetch(origin+path,{method:"POST",headers,body:body instanceof Blob?body:JSON.stringify(body),signal,redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
+ const data=await r.json();if(!r.ok)throw Error(data.error||"Upload failed");return data;
+}
+cancel.onclick=()=>controller?.abort();
+upload.onclick=async()=>{
+ if(busy||!verifiedToken||verifiedToken!==form.elements.token.value)return;
+ const f=file.files[0];if(!f||f.size<4||f.size>512*1024*1024){status.textContent="Select an IPA or ZIP up to 512 MiB";return;}
+ const token=verifiedToken;let session=null;busy=true;controller=new AbortController();const signal=controller.signal;
+ upload.disabled=submit.disabled=check.disabled=file.disabled=form.elements.token.disabled=true;cancel.disabled=false;progress.value=0;amount.textContent="Starting upload…";
+ try{
+ const start=await send("/upload/start",token,{size:f.size},null,signal);session=start.session;const parts=[];
+ for(let offset=0;offset<f.size;offset+=start.partSize){
+ const end=Math.min(f.size,offset+start.partSize),number=parts.length+1;let result;
+ for(let attempt=0;attempt<3;attempt++){try{result=await send("/upload/part?number="+number,token,f.slice(offset,end),session,signal);break}catch(e){if(signal.aborted||attempt===2)throw e;}}
+ parts.push(result);progress.value=100*end/f.size;amount.textContent=(end/1048576).toFixed(1)+" / "+(f.size/1048576).toFixed(1)+" MiB uploaded";
+ }
+ cancel.disabled=true;amount.textContent="Finalizing…";const result=await send("/upload/complete",token,{parts},session,signal);session=null;status.textContent=JSON.stringify(result,null,2);amount.textContent="Upload complete";
+ }catch(e){let cleanup=true;if(session){try{await send("/upload/abort",token,{},session)}catch{cleanup=false}}status.textContent=(signal.aborted?"Upload cancelled":e.message)+(cleanup?"":"; cleanup not confirmed");amount.textContent="Upload stopped";}
+ finally{busy=false;controller=null;verifiedToken=null;form.elements.token.value="";file.value="";check.disabled=file.disabled=form.elements.token.disabled=false;cancel.disabled=true;}
+};
 </script></html>
