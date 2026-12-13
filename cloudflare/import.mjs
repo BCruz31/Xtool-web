@@ -1,11 +1,18 @@
 export default {async fetch(req,env){
- const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":"https://bcruz31.github.io","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS"};
+ const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":"https://bcruz31.github.io","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
  const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{...headers,"Content-Type":"application/json"}});
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
- if(req.method!=="POST"||new URL(req.url).pathname!=="/import")return reply(404,{error:"Not found"});
+ const path=new URL(req.url).pathname;
+ if(req.method==="GET"&&path==="/health")return reply(200,{status:"reachable"});
+ const probe=req.method==="POST"&&path==="/health";
+ if(!probe&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
  if(!env.XTOOL_API_TOKEN||env.XTOOL_API_TOKEN.length<32||!env.ARTIFACTS)return reply(503,{error:"Not configured"});
  const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
  const a=await hash(req.headers.get("Authorization")||""),b=await hash("Bearer "+env.XTOOL_API_TOKEN);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply(401,{error:"Unauthorized"});
+ if(probe){
+ const key="health/"+crypto.randomUUID();
+ try{const value=crypto.randomUUID();await env.ARTIFACTS.put(key,value);const obj=await env.ARTIFACTS.get(key);if(!obj||await obj.text()!==value)throw Error("Mismatch");await env.ARTIFACTS.delete(key);if(await env.ARTIFACTS.head(key))throw Error("Cleanup");return reply(200,{authentication:"passed",storage:"passed"});}catch{try{await env.ARTIFACTS.delete(key)}catch{}return reply(503,{authentication:"passed",storage:"failed"});}
+ }
  try{
  const reader=req.body?.getReader();if(!reader)return reply(400,{error:"Missing body"});
  let chunks=[],size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8192){await reader.cancel();return reply(413,{error:"Request too large"});}chunks.push(value);}
