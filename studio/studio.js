@@ -1,133 +1,310 @@
 "use strict";
-const $=id=>document.getElementById(id);
-const API="https://xtool-signing.onrender.com";
-let ready=false;
-const R2="https://xtool-import.earth2city.workers.dev";
-const stages=["retrieving","authenticating","two_factor_required","authenticated","provisioning","provisioned","signed","packaging","returning","complete"];
-let id=null,token=null,key=null,timer=null,busy=false;
-function failure(status){
- return ({401:"Signing access token rejected",403:"Request origin rejected",404:"Signing endpoint unavailable",422:"Application inspection failed",503:"Signing service or storage unavailable"})[status]||"Request failed ("+status+")";
+const $ = (id) => document.getElementById(id);
+const stages = [
+  "retrieving",
+  "authenticating",
+  "two_factor_required",
+  "authenticated",
+  "provisioning",
+  "provisioned",
+  "signed",
+  "packaging",
+  "returning",
+  "complete",
+];
+let ready = false,
+  busy = false,
+  key = null,
+  id = null;
+function gate() {
+  $("fields").disabled = !ready || busy || !key;
+  $("cancel").disabled = !busy || !id;
 }
-async function request(action,data){
- if(!API)throw Error("Service unavailable");
- const res=await fetch(API+"/signing/"+action,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(data),redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
- if(!res.ok){
-  if(action==="ready"&&res.status===503){
-   const data=await res.json().catch(()=>({}));
-   const checks=data.checks;
-   if(checks)throw Error(["r2_write","r2_read","r2_delete","vault_configuration"].map(k=>k.replaceAll("_"," ")+": "+(["passed","failed","not_run"].includes(checks[k])?checks[k]:"unknown")).join("; "));
+async function request(action, data = {}, headers = {}, signal) {
+  const path = action.startsWith("/") ? action : "/signing/" + action;
+  const binary = data instanceof Blob;
+  const res = await fetch(path, {
+    method: "POST",
+    headers: {
+      "X-XTool-CSRF": "1",
+      "Content-Type": binary ? "application/octet-stream" : "application/json",
+      ...headers,
+    },
+    body: binary ? data : JSON.stringify(data),
+    cache: "no-store",
+    redirect: action === "/logout" ? "follow" : "error",
+    signal,
+  });
+  if (res.status === 401) {
+    location.replace("/");
+    throw Error("Sign in again");
   }
-  throw Error(failure(res.status));
- }
- return res.json();
+  if (action === "/logout" && res.ok) return;
+  const result = await res.json();
+  if (!res.ok) {
+    const failed = Object.entries(result.checks || {})
+      .filter(([, v]) => v !== "passed")
+      .map(([k]) => k.replaceAll("_", " "));
+    throw Error(
+      failed.length
+        ? "Checks failed for " + failed.join(", ")
+        : res.status === 429
+          ? "Rate limit reached. Try again in one minute."
+          : "Request failed (" + res.status + ")",
+    );
+  }
+  return result;
 }
-function render(s){
- $("status").textContent=s.stage.replaceAll("_"," ");
- $("progress").value=Math.max($("progress").value,stages.indexOf(s.stage));
- $("verify").hidden=s.stage!=="two_factor_required"||s.done;
- if(s.done){busy=false;clearTimeout(timer);token=null;$("cancel").disabled=true;$("fields").disabled=true;ready=false;key=s.stage==="complete"?s.key:null;$("download").disabled=$("downloadToken").disabled=$("install").disabled=!key;}
-}
-async function poll(){
- try{const s=await request("status",{id});render(s);if(!s.done)timer=setTimeout(poll,1000);}
- catch{$("status").textContent="Connection interrupted; retrying";if(busy)timer=setTimeout(poll,3000);}
-}
-$("start").onsubmit=async e=>{
- e.preventDefault();if(!ready||busy)return;
- busy=true;key=null;$("download").disabled=$("downloadToken").disabled=$("install").disabled=true;$("fields").disabled=true;$("progress").value=0;
- const data={key:$("key").value,appleID:$("appleID").value,password:$("password").value,udid:$("udid").value,deviceName:$("deviceName").value,teamID:$("teamID")?.value.trim()||null,consent:$("consent").checked};
- $("password").value=$("token").value="";
- try{const pending=request("start",data);data.password="";id=(await pending).id;$("cancel").disabled=false;await poll();}
- catch{$("status").textContent="Unable to start signing";busy=false;token=null;$("fields").disabled=true;ready=false;}
+$("logout").onclick = async () => {
+  try {
+    await request("/logout");
+    location.replace("/");
+  } catch {
+    $("notice").textContent = "Unable to sign out. Try again.";
+  }
 };
-$("verify").onsubmit=async e=>{e.preventDefault();const code=$("code").value;$("code").value="";try{await request("2fa",{id,code});$("verify").hidden=true;}catch{$("status").textContent="Verification submission failed";}};
-$("cancel").onclick=async()=>{try{await request("cancel",{id});$("status").textContent="Cancellation requested";}catch{$("status").textContent="Cancellation request failed";}};
-$("download").onclick=async()=>{if(!key)return;const access=$("downloadToken").value;$("downloadToken").value="";try{const r=await fetch(R2+"/signing/link?key="+encodeURIComponent(key),{method:"POST",headers:{Authorization:"Bearer "+access},redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});if(!r.ok)throw Error();const data=await r.json();const url=new URL(data.url);if(url.origin!==R2||url.pathname!=="/signing/file")throw Error();const a=document.createElement("a");a.href=url.href;a.rel="noreferrer";a.click();$("status").textContent="Download requested. Check Safari downloads.";}catch{$("status").textContent="Download failed";}};
-const artifactField=$("key");
-const artifactPattern=/^imports\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.ipa$/i;
-try{const saved=localStorage.getItem("xtool.lastArtifact");if(artifactPattern.test(saved||""))artifactField.value=saved;}catch{}
-artifactField.addEventListener("input",()=>{try{if(artifactPattern.test(artifactField.value))localStorage.setItem("xtool.lastArtifact",artifactField.value);else localStorage.removeItem("xtool.lastArtifact");}catch{}});
-const gate=document.getElementById("sign-ready");
-if(gate)gate.onclick=async()=>{
- if(busy)return;
- ready=false;$("fields").disabled=true;gate.disabled=true;
- token=$("ready-token").value.trim()||token;$("ready-token").value="";
- if(!token){$("notice").textContent="Enter your signing access token.";gate.disabled=false;return;}
- try{
- const result=await request("ready",{});
- if(result.authentication!=="passed"||result.storage!=="passed")throw Error();
- ready=true;$("fields").disabled=false;
- $("notice").textContent="Storage verified. Original XTool uses private Apple APIs and a third-party Anisette service to emulate a Mac. Your credentials pass through this signing backend. Consider using a secondary Apple ID.";
- }catch(e){$("notice").textContent=(e instanceof TypeError?"Unable to reach signing service":e.message||"Readiness verification failed")+". Apple credentials remain disabled.";}
- finally{gate.disabled=false;}
-};
-
-$("install").onclick=async()=>{
- if(!key)return;
- const access=$("downloadToken").value;$("downloadToken").value="";
- try{
- const r=await fetch(R2+"/signing/install?key="+encodeURIComponent(key),{method:"POST",headers:{Authorization:"Bearer "+access},redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
- if(!r.ok)throw Error();
- const data=await r.json(),url=new URL(data.url);
- if(url.origin!==R2||url.pathname!=="/signing/manifest")throw Error();
- const link=document.createElement("a");link.href="itms-services://?action=download-manifest&url="+encodeURIComponent(url.href);link.textContent="Tap to request iOS installation";link.rel="noreferrer";
- $("status").textContent="Manifest ready. Installation is not yet verified. ";$("status").appendChild(link);
- }catch{$("status").textContent="Unable to prepare installation manifest";}
-};
-
-if(gate){
- const preview=document.createElement("button");
- preview.type="button";preview.textContent="Preview imported application";
- const result=document.createElement("div");
- gate.after(preview,result);
- preview.onclick=async()=>{
-  if(busy)return;
-  preview.disabled=true;result.textContent="Inspecting application…";
-  try{
-   if(!artifactPattern.test($("key").value))throw Error("Enter the complete imported artifact key");
-   const access=$("ready-token").value.trim()||token;
-   if(!access)throw Error("Enter your signing access token");
-   const res=await fetch(API+"/signing/preview",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({key:$("key").value}),redirect:"error",cache:"no-store"});
-   if(!res.ok)throw Error(failure(res.status));
-   const m=await res.json();
-   result.textContent=[m.name,m.version,m.bundle].filter(Boolean).join(" · ");
-   if(typeof m.icon==="string"&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(m.icon)){
-    const img=document.createElement("img");img.src=m.icon;img.alt="Original application icon";img.width=80;img.height=80;result.prepend(img);
-   }else result.append(document.createTextNode(" — Icon preview unavailable; compiled assets may be present."));
-  }catch(e){result.textContent=e instanceof TypeError?"Unable to reach signing service":e.message||"Application preview unavailable.";}
-  finally{preview.disabled=false;}
- };
+async function check() {
+  try {
+    const result = await request("ready");
+    if (
+      result.storage !== "passed" ||
+      result.checks?.vault_configuration !== "passed"
+    )
+      throw Error("Storage unavailable");
+    ready = true;
+    $("notice").textContent = "Private storage and identity vault verified.";
+    gate();
+  } catch (e) {
+    $("notice").textContent =
+      e.message + ". Signing disabled. Reload to retry.";
+  }
 }
-
-if(gate){
- const recovery=document.createElement("section");
- const label=document.createElement("label");label.textContent="Recover uploaded IPA — XTool access token";
- const access=document.createElement("input");access.type="password";access.autocomplete="off";label.append(access);
- const find=document.createElement("button");find.type="button";find.textContent="Find uploaded applications";
- const status=document.createElement("p");status.setAttribute("role","status");
- const results=document.createElement("div");
- recovery.append(label,find,status,results);gate.before(recovery);
- find.onclick=async()=>{
-  if(busy)return;
-  const secret=access.value.trim();if(!secret){status.textContent="Enter your XTool access token.";return;}
-  find.disabled=true;access.value="";results.replaceChildren();status.textContent="Searching private storage…";
-  try{
-   let cursor=null,count=0;
-   for(let page=0;page<10;page++){
-    const url=new URL(R2+"/artifacts/imports");if(cursor)url.searchParams.set("cursor",cursor);
-    const res=await fetch(url,{headers:{Authorization:"Bearer "+secret},redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
-    if(!res.ok)throw Error(res.status===401?"XTool access token rejected":"Artifact recovery failed ("+res.status+")");
-    const data=await res.json();
-    for(const item of data.artifacts){
-     if(!artifactPattern.test(item.key))continue;
-     const b=document.createElement("button");b.type="button";
-     b.textContent=new Date(item.uploaded).toLocaleString()+" · "+(item.bytes/1048576).toFixed(1)+" MiB · "+item.key;
-     b.onclick=()=>{if(busy)return;artifactField.value=item.key;artifactField.dispatchEvent(new Event("input"));status.textContent="Artifact selected. Verify its application metadata before signing.";};
-     results.append(b);count++;
+async function card(item, select = false) {
+  const b = document.createElement("button");
+  const details =
+    new Date(item.uploaded).toLocaleString() +
+    " · " +
+    (item.bytes / 1048576).toFixed(1) +
+    " MiB";
+  b.disabled = true;
+  b.textContent = "Inspecting… " + details;
+  $("apps").append(b);
+  try {
+    const m = await request("preview", { key: item.key });
+    const title = [m.name, m.version, m.bundle].filter(Boolean).join(" · ");
+    b.textContent = title + " — " + details;
+    if (m.icon?.startsWith("data:image/png;base64,")) {
+      const img = document.createElement("img");
+      img.width = img.height = 54;
+      img.alt = "Original app icon";
+      img.src = m.icon;
+      b.prepend(img);
+    } else b.append(" · No standalone icon preview");
+    b.disabled = false;
+    b.onclick = () => {
+      if (busy) return;
+      for (const app of $("apps").children)
+        app.setAttribute("aria-pressed", String(app === b));
+      key = item.key;
+      $("selection").textContent = title;
+      $("delivery").hidden = true;
+      $("links").disabled = true;
+      $("status").textContent = "";
+      $("progress").value = 0;
+      gate();
+    };
+    if (select) b.click();
+  } catch {
+    b.textContent = "Preview unavailable · " + details;
+  }
+}
+async function recover() {
+  let cursor = null,
+    count = 0;
+  try {
+    do {
+      const page = await request("inventory", { cursor });
+      for (const item of page.artifacts) {
+        await card(item);
+        count++;
+      }
+      cursor = page.cursor;
+    } while (cursor);
+    $("inventory").textContent = count
+      ? count + " saved IPA(s)"
+      : "No saved apps found.";
+  } catch {
+    $("inventory").textContent =
+      "Could not finish listing saved apps. Reload to retry.";
+  }
+}
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  const controller = new AbortController(),
+    signal = controller.signal;
+  let session;
+  $("file").disabled = true;
+  $("stop").hidden = false;
+  $("stop").onclick = () => controller.abort();
+  const report = (text) => ($("transfer").textContent = text);
+  try {
+    report("Starting upload…");
+    const start = await request("/upload/start", { size: file.size });
+    session = start.session;
+    const parts = [];
+    for (let offset = 0; offset < file.size; offset += start.partSize) {
+      const chunk = file.slice(offset, offset + start.partSize);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          parts.push(
+            await request(
+              "/upload/part",
+              chunk,
+              {
+                "X-Upload-Session": session,
+                "X-Part": String(parts.length + 1),
+              },
+              signal,
+            ),
+          );
+          break;
+        } catch (e) {
+          if (signal.aborted || attempt >= 3) throw e;
+        }
+      }
+      report(
+        "Uploading " +
+          Math.round(((offset + chunk.size) / file.size) * 100) +
+          "%",
+      );
     }
-    cursor=data.cursor;if(!cursor)break;
-   }
-   status.textContent=count?count+" stored artifact(s). Select by upload date and size."+(cursor?" Listing limited to first 1000 objects.":""):"No uploaded artifacts found.";
-  }catch(e){status.textContent=e instanceof TypeError?"Unable to reach private storage":e.message;}
-  finally{find.disabled=false;}
- };
+    $("stop").hidden = true;
+    const result = await request(
+      "/upload/complete",
+      { parts },
+      { "X-Upload-Session": session },
+    );
+    session = null;
+    report("Uploaded. Inspecting app…");
+    await card({ ...result, uploaded: Date.now(), bytes: file.size }, true);
+    report("Upload complete.");
+    $("inventory").textContent = "Saved apps";
+  } catch (e) {
+    report(
+      signal.aborted
+        ? "Upload canceled."
+        : "Upload failed. Check that the IPA is at most 512 MiB.",
+    );
+    if (session)
+      try {
+        await request("/upload/abort", {}, { "X-Upload-Session": session });
+      } catch {
+        report("Upload stopped. Multipart cleanup could not be confirmed.");
+      }
+  } finally {
+    $("stop").hidden = true;
+    $("file").value = "";
+    $("file").disabled = false;
+  }
+};
+function render(s) {
+  $("status").textContent =
+    s.stage === "revocation_blocked"
+      ? "Stopped because Apple certificate replacement would require revocation."
+      : s.stage.replaceAll("_", " ");
+  $("progress").value = Math.max($("progress").value, stages.indexOf(s.stage));
+  $("verify").hidden = s.stage !== "two_factor_required" || s.done;
+  if (s.stage === "team_required" && $("team").hidden)
+    $("teams").replaceChildren(...s.teams.map((t) => new Option(t, t)));
+  $("team").hidden = s.stage !== "team_required" || s.done;
+  if (s.done) {
+    busy = false;
+    $("links").disabled = s.stage !== "complete";
+    gate();
+  }
 }
+async function poll() {
+  try {
+    const result = await request("status", { id });
+    render(result);
+    if (!result.done) setTimeout(poll, 1200);
+  } catch {
+    $("status").textContent = "Connection interrupted. Retrying…";
+    if (busy) setTimeout(poll, 4000);
+  }
+}
+$("start").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!ready || !key || busy) return;
+  busy = true;
+  id = null;
+  gate();
+  $("progress").value = 0;
+  $("links").disabled = true;
+  $("delivery").hidden = true;
+  const data = {
+    key,
+    appleID: $("appleID").value.trim(),
+    password: $("password").value,
+    udid: $("udid").value.trim(),
+    deviceName: $("deviceName").value,
+    consent: $("consent").checked,
+  };
+  $("password").value = "";
+  try {
+    const pending = request("start", data);
+    data.password = "";
+    id = (await pending).id;
+    gate();
+    await poll();
+  } catch (e) {
+    busy = false;
+    gate();
+    $("status").textContent = "Unable to start signing. " + e.message;
+  }
+};
+$("verify").onsubmit = async (e) => {
+  e.preventDefault();
+  const code = $("code").value;
+  $("code").value = "";
+  try {
+    await request("2fa", { id, code });
+    $("verify").hidden = true;
+  } catch {
+    $("status").textContent = "Verification submission failed";
+  }
+};
+$("team").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await request("team", { id, teamID: $("teams").value });
+    $("team").hidden = true;
+  } catch {
+    $("status").textContent = "Team selection failed";
+  }
+};
+$("cancel").onclick = async () => {
+  try {
+    await request("cancel", { id });
+    $("status").textContent = "Cancellation requested";
+  } catch {
+    $("status").textContent = "Cancellation failed";
+  }
+};
+$("links").onclick = async () => {
+  const job = id;
+  try {
+    const links = await request("links", { id });
+    if (job !== id || $("links").disabled) return;
+    $("download").href = links.download;
+    $("install").href =
+      "itms-services://?action=download-manifest&url=" +
+      encodeURIComponent(links.manifest);
+    $("delivery").hidden = false;
+  } catch {
+    $("status").textContent = "Unable to prepare links. Try again.";
+  }
+};
+check();
+recover();

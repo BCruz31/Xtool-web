@@ -1,7 +1,7 @@
 """Render TLS ingress adapter; existing signing API stays unchanged."""
+
 import os
 import json
-import re
 import base64
 from app_icons import inspect_app
 from ipa_archive import extract_ipa
@@ -14,106 +14,303 @@ import subprocess
 from http.server import ThreadingHTTPServer
 from api import Service, handler
 
-ORIGIN = "https://bcruz31.github.io"
-ROUTES = {"/signing/" + x for x in ("start", "status", "2fa", "cancel", "ready", "preview")}
+import threading
+import time
+import secrets
+from http.cookies import SimpleCookie
+from urllib.parse import urlsplit, parse_qs
+import owner_auth as auth
+from identity_vault import IdentityVault
+from app_icons import original_png
+from artifacts import inventory, upload, delivery, PART
+
+STUDIO = Path(__file__).resolve().parent / "studio"
+if not STUDIO.exists():
+    STUDIO = STUDIO.parent.parent / "studio"
+LOGIN = "__Host-xtool"
+STATE = "__Host-xtool-state"
+ROUTES = {
+    "/signing/" + x
+    for x in (
+        "start",
+        "team",
+        "status",
+        "2fa",
+        "cancel",
+        "ready",
+        "preview",
+        "inventory",
+        "links",
+    )
+}
+UPLOAD = {"/upload/" + x for x in ("start", "part", "abort", "complete")}
+
 
 def storage_probe():
-    checks = dict(r2_write='not_run', r2_read='not_run', r2_delete='not_run', vault_configuration='failed')
-    try:
-        if len(base64.b64decode(os.environ.get('SIGNING_VAULT_KEY',''), validate=True)) == 32:
-            checks['vault_configuration'] = 'passed'
-    except (ValueError, TypeError):
-        pass
+    checks = dict(
+        r2_write="failed",
+        r2_read="not_run",
+        r2_delete="not_run",
+        vault_configuration="failed",
+    )
     client = r2_client()
     key = "imports/" + str(uuid.uuid4()) + ".ipa"
     value = os.urandom(32)
     try:
-        checks["r2_write"] = "failed"
-        client.put_object(Bucket="xtool112", Key=key, Body=value)
+        client.put_object(Bucket="xtool112", Key=key, Body=value, IfNoneMatch="*")
         checks["r2_write"] = "passed"
         checks["r2_read"] = "failed"
         with tempfile.TemporaryDirectory() as d:
-            target = Path(d)/"probe"
-            download_artifact(key,target,client)
-            if target.read_bytes() != value:
-                raise RuntimeError("Storage mismatch")
-            checks["r2_read"] = "passed"
+            if download_artifact(key, Path(d) / "probe", client).read_bytes() == value:
+                checks["r2_read"] = "passed"
     except Exception:
         pass
-    finally:
+    if checks["r2_write"] == "passed":
         checks["r2_delete"] = "failed"
         try:
             client.delete_object(Bucket="xtool112", Key=key)
             checks["r2_delete"] = "passed"
         except Exception:
             pass
+    try:
+        vault = IdentityVault(
+            client, base64.b64decode(os.environ["SIGNING_VAULT_KEY"], validate=True)
+        )
+        identity = "probe:" + secrets.token_hex(32)
+        vault.save(identity, value)
+        try:
+            verified = vault.load(identity) == value
+        finally:
+            client.delete_object(Bucket=vault.bucket, Key=vault.location(identity))
+        if verified:
+            checks["vault_configuration"] = "passed"
+    except Exception:
+        pass
     return checks
 
+
+def preview(key):
+    with tempfile.TemporaryDirectory() as d:
+        source = Path(d) / "input.ipa"
+        download_artifact(key, source)
+        app = extract_ipa(source, Path(d) / "archive")
+        meta = inspect_app(app)
+        data = original_png(app, meta)
+        meta.pop("resources")
+        meta["icon"] = (
+            "data:image/png;base64," + base64.b64encode(data).decode() if data else None
+        )
+        return meta
+
+
 def make_handler(service, token, probe=storage_probe):
+    sessions = auth.Sessions()
+    lock = threading.Lock()
+    limits = {}
+    manifests = {}
+
     class RenderHandler(handler(service, token)):
+        timeout = 30
+
+        def allowed(self, category, maximum):
+            # Global bounds for this single-owner process, independent of proxy headers.
+            with lock:
+                now = time.monotonic()
+                recent = [t for t in limits.get(category, []) if t > now - 60]
+                if len(recent) >= maximum:
+                    return False
+                limits[category] = recent + [now]
+                return True
+
         def end_headers(self):
-            if self.headers.get("Origin") == ORIGIN:
-                self.send_header("Access-Control-Allow-Origin", ORIGIN)
-                self.send_header("Vary", "Origin")
+            for key, value in {
+                "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+                "Strict-Transport-Security": "max-age=31536000",
+                "Referrer-Policy": "same-origin",
+                "Cross-Origin-Resource-Policy": "same-origin",
+            }.items():
+                self.send_header(key, value)
             super().end_headers()
 
-        def do_GET(self):
-            if self.path == "/health":
-                return self.reply(200, {"ok": True})
-            self.reply(404, {"error": "Not found"})
+        def cookie(self, name):
+            try:
+                return SimpleCookie(self.headers.get("Cookie", ""))[name].value
+            except Exception:
+                return ""
 
-        def do_OPTIONS(self):
-            if self.path not in ROUTES or self.headers.get("Origin") != ORIGIN:
-                return self.reply(403, {"error": "Forbidden"})
-            self.send_response(204)
-            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        def redirect(self, target, **cookies):
+            self.send_response(303)
+            self.send_header("Location", target)
+            self.send_header("Cache-Control", "no-store")
+            for name, value in cookies.items():
+                age = (600 if name == STATE else 28800) if value else 0
+                self.send_header(
+                    "Set-Cookie",
+                    f"{name}={value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={age}",
+                )
             self.end_headers()
 
+        def send_bytes(self, mime, body):
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            if path == "/health":
+                return self.reply(200, {"ok": True})
+            login = self.cookie(LOGIN)
+            if path in ("/auth/github", "/auth/github/callback"):
+                if not self.allowed("oauth", 30):
+                    return self.reply(429, {"error": "Try again in a minute"})
+                try:
+                    if path == "/auth/github":
+                        state = sessions.begin()
+                        return self.redirect(
+                            auth.authorization_url(state), **{STATE: state}
+                        )
+                    args = parse_qs(urlsplit(self.path).query, max_num_fields=10)
+                    (state,) = args["state"]
+                    if not hmac.compare_digest(
+                        state, self.cookie(STATE)
+                    ) or not sessions.consume(state):
+                        raise PermissionError()
+                    (code,) = args["code"]
+                    if "error" in args or len(code) > 512:
+                        raise PermissionError()
+                    new = sessions.login(auth.github_profile(code))
+                    sessions.logout(login)
+                    return self.redirect("/", **{LOGIN: new, STATE: ""})
+                except Exception:
+                    return self.redirect("/?failed", **{STATE: ""})
+            if path.startswith("/manifest/"):
+                with lock:
+                    expires, body = manifests.get(path, (0, None))
+                if expires > time.monotonic():
+                    return self.send_bytes("application/xml", body)
+                return self.reply(404, {"error": "Link expired"})
+            if path == "/":
+                file = (
+                    "owner.html"
+                    if sessions.valid(login)
+                    else "failed.html" if self.path == "/?failed" else "login.html"
+                )
+                return self.send_bytes(
+                    "text/html; charset=utf-8", (STUDIO / file).read_bytes()
+                )
+            if path == "/studio.css":
+                return self.send_bytes("text/css", (STUDIO / "studio.css").read_bytes())
+            if path == "/studio.js" and sessions.valid(login):
+                return self.send_bytes(
+                    "text/javascript", (STUDIO / "studio.js").read_bytes()
+                )
+            self.reply(404, {"error": "Not found"})
+
         def do_POST(self):
-            if self.path not in ROUTES:
+            path = self.path
+            if path not in ROUTES | UPLOAD | {"/logout"}:
                 return self.reply(404, {"error": "Not found"})
-            if self.headers.get("Origin") not in (None, ORIGIN):
-                return self.reply(403, {"error": "Forbidden"})
-            if self.path == "/signing/preview":
-                if not hmac.compare_digest(self.headers.get("Authorization","").encode(), ("Bearer "+token).encode()):
-                    return self.reply(401, {"error":"Unauthorized"})
-                try:
-                    self.connection.settimeout(10)
-                    n=int(self.headers.get("Content-Length","0"))
-                    if not 0<n<=4096: raise ValueError()
-                    key=json.loads(self.rfile.read(n))["key"]
-                    if not isinstance(key,str) or not re.fullmatch(r"imports/[0-9a-fA-F-]{36}\.ipa",key): raise ValueError()
-                    with tempfile.TemporaryDirectory() as d:
-                        source=Path(d)/"input.ipa"
-                        download_artifact(key,source)
-                        app=extract_ipa(source,Path(d)/"archive")
-                        meta=inspect_app(app)
-                        meta["icon"]=None
-                        for name in sorted(meta["resources"]):
-                            p=app/name
-                            if name.endswith(".png") and p.stat().st_size<=1024*1024:
-                                data=p.read_bytes()
-                                if data.startswith(b"\x89PNG\r\n\x1a\n"):
-                                    meta["icon"]="data:image/png;base64,"+base64.b64encode(data).decode("ascii")
-                                    break
-                        return self.reply(200,meta)
-                except Exception:
-                    return self.reply(422,{"error":"Preview unavailable"})
-            if self.path == "/signing/ready":
-                if not hmac.compare_digest(self.headers.get("Authorization","").encode(), ("Bearer "+token).encode()):
-                    return self.reply(401, {"error":"Unauthorized"})
-                try:
-                    checks = probe()
-                    if checks is None:
-                        return self.reply(200, {"authentication":"passed","storage":"passed"})
-                    storage_ok = all(checks[k] == "passed" for k in ("r2_write","r2_read","r2_delete"))
-                    ok = storage_ok and checks["vault_configuration"] == "passed"
-                    return self.reply(200 if ok else 503, {"authentication":"passed","storage":"passed" if storage_ok else "failed","checks":checks})
-                except Exception:
-                    return self.reply(503, {"authentication":"passed","storage":"failed"})
-            super().do_POST()
+            login = self.cookie(LOGIN)
+            backend = (
+                path in ROUTES
+                and "Origin" not in self.headers
+                and hmac.compare_digest(
+                    self.headers.get("Authorization", "").encode(),
+                    ("Bearer " + token).encode(),
+                )
+            )
+            if not backend:
+                if not sessions.valid(login):
+                    return self.reply(401, {"error": "Sign in again"})
+                # Browser-only custom header forces preflight. No CORS origins permitted.
+                if (
+                    self.headers.get("Origin") != auth.ORIGIN
+                    or self.headers.get("X-XTool-CSRF") != "1"
+                ):
+                    return self.reply(403, {"error": "Forbidden"})
+            if path == "/logout":
+                sessions.logout(login)
+                return self.redirect("/", **{LOGIN: ""})
+            if not self.allowed(
+                path,
+                {
+                    "/signing/start": 5,
+                    "/signing/ready": 6,
+                    "/signing/2fa": 8,
+                    "/signing/links": 12,
+                    "/signing/preview": 60,
+                }.get(path, 180),
+            ):
+                return self.reply(429, {"error": "Try again in a minute"})
+            try:
+                size = int(self.headers["Content-Length"])
+                if not 0 < size <= (PART if path == "/upload/part" else 32768):
+                    raise ValueError()
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    raise ValueError()
+                action = path.rsplit("/", 1)[1]
+                if path in UPLOAD:
+                    return self.reply(
+                        200, upload(r2_client(), login, action, self.headers, body)
+                    )
+                data = json.loads(body)
+                if not isinstance(data, dict):
+                    raise ValueError()
+                if action == "ready":
+                    checks = probe() or {}
+                    storage = all(
+                        v == "passed" for k, v in checks.items() if k.startswith("r2_")
+                    )
+                    return self.reply(
+                        200 if all(v == "passed" for v in checks.values()) else 503,
+                        {
+                            "authentication": "passed",
+                            "storage": "passed" if storage else "failed",
+                            "checks": checks,
+                        },
+                    )
+                if action == "inventory":
+                    return self.reply(200, inventory(r2_client(), data.get("cursor")))
+                if action == "preview":
+                    return self.reply(200, preview(data["key"]))
+                if action == "links":
+                    job = service.action("status", data)
+                    if not job["done"] or job["stage"] != "complete":
+                        raise ValueError()
+                    url, manifest = delivery(r2_client(), job["key"])
+                    path = "/manifest/" + secrets.token_urlsafe(32) + ".plist"
+                    with lock:
+                        now = time.monotonic()
+                        for old in list(manifests):
+                            if manifests[old][0] <= now:
+                                del manifests[old]
+                        manifests[path] = (now + 300, manifest)
+                    return self.reply(
+                        200, {"download": url, "manifest": auth.ORIGIN + path}
+                    )
+                result = (
+                    {"id": service.start(data)}
+                    if action == "start"
+                    else service.action(action, data)
+                )
+                if not backend:
+                    result.pop("key", None)
+                self.reply(200, result)
+            except Exception:
+                if path == "/signing/ready":
+                    return self.reply(
+                        503, {"authentication": "passed", "storage": "failed"}
+                    )
+                self.reply(422, {"error": "Operation failed"})
+
     return RenderHandler
+
 
 if __name__ == "__main__":
     for key in ("SIGNING_API_TOKEN",):
@@ -123,8 +320,12 @@ if __name__ == "__main__":
         if not os.environ.get(key):
             raise SystemExit("Missing " + key)
     binary = os.environ["XTOOL_SIGNER_BINARY"]
-    result = subprocess.run([binary, "--web-self-test"], capture_output=True, timeout=20, check=True)
+    result = subprocess.run(
+        [binary, "--web-self-test"], capture_output=True, timeout=20, check=True
+    )
     if b"self_test_passed" not in result.stdout:
         raise SystemExit("Native self-test failed")
-    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))),
-                        make_handler(Service(binary), os.environ["SIGNING_API_TOKEN"])).serve_forever()
+    ThreadingHTTPServer(
+        ("0.0.0.0", int(os.environ.get("PORT", "10000"))),
+        make_handler(Service(binary), os.environ["SIGNING_API_TOKEN"]),
+    ).serve_forever()

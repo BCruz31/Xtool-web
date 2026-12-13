@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>XTool Web · Signing Studio</title
+  ><link rel="stylesheet" href="/studio.css" />
+  <main>
+    <header>
+      <strong>XTool Web</strong><button id="logout">Sign out</button>
+    </header>
+    <h1>Signing Studio</h1>
+    <p id="notice" role="status">
+      Checking storage and signing identity vault…
+    </p>
+    <section>
+      <h2>1 · Choose an app</h2>
+      <p id="inventory" role="status">Looking for saved apps…</p>
+      <div id="apps"></div>
+      <label
+        >Upload an IPA (up to 512 MiB)<input
+          id="file"
+          type="file"
+          accept=".ipa"
+      /></label>
+      <button id="stop" hidden>Cancel upload</button>
+      <p id="transfer" role="status"></p>
+    </section>
+    <section>
+      <h2>2 · Sign with Apple</h2>
+      <p id="selection">Select an app above.</p>
+      <p>
+        Original XTool uses private Apple APIs and a third-party Anisette
+        service to emulate a Mac. This server processes your Apple password and
+        verification code in memory. Your signing identity is stored encrypted.
+        Consider a secondary Apple Account.
+      </p>
+      <form id="start" autocomplete="off">
+        <fieldset id="fields" disabled>
+          <label
+            >Apple Account<input
+              required
+              id="appleID"
+              type="email"
+              autocapitalize="none"
+              autocomplete="off"
+          /></label>
+          <label
+            >Password<input
+              required
+              id="password"
+              type="password"
+              autocomplete="off"
+          /></label>
+          <label
+            >iPhone UDID<input
+              required
+              id="udid"
+              pattern="[0-9a-fA-F\-]{24,40}"
+              autocapitalize="none"
+              spellcheck="false"
+          /></label>
+          <label
+            >Device name<input required id="deviceName" value="iPhone"
+          /></label>
+          <label
+            ><input required type="checkbox" id="consent" /> Allow device
+            registration and provisioning on my free personal team. Existing
+            certificates will never be revoked.</label
+          >
+          <button>Authenticate and sign</button>
+        </fieldset>
+      </form>
+      <p id="status" role="status"></p>
+      <progress id="progress" value="0" max="9"></progress>
+      <form id="verify" hidden>
+        <label
+          >Apple verification code<input
+            id="code"
+            required
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            pattern="[0-9]{6}" /></label
+        ><button>Verify</button>
+      </form>
+      <form id="team" hidden>
+        <label>Personal team<select id="teams"></select></label
+        ><button>Use this team</button>
+      </form>
+      <button id="cancel" disabled>Cancel signing</button>
+    </section>
+    <section>
+      <h2>3 · Install on iPhone</h2>
+      <p>
+        Free-team installation from Safari is experimental. iOS may refuse the
+        manifest or provisioning profile.
+      </p>
+      <button id="links" disabled>Prepare download and installation</button>
+      <div id="delivery" hidden>
+        <a id="download" rel="noreferrer">Download signed IPA</a
+        ><a id="install" rel="noreferrer">Try installing on iPhone</a>
+        <p>Install within five minutes or prepare fresh links.</p>
+      </div>
+    </section>
+  </main>
+  <script src="/studio.js"></script>
+</html>

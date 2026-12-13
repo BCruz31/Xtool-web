@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m pip install cryptography --break-system-packages
+      - run: python3 -m pip install cryptography pillow --break-system-packages
       - run: python3 -m unittest discover -s signing -v
       - run: docker build -t xtool-signing .
       - run: |
@@ -30,8 +30,8 @@ jobs:
           done
           test "$ready" = true
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:10000/signing/start)" = 401
-          curl -fsS -D /tmp/headers -o /dev/null -X OPTIONS -H 'Origin: https://bcruz31.github.io' http://localhost:10000/signing/start
-          grep -i 'Access-Control-Allow-Origin: https://bcruz31.github.io' /tmp/headers
+          curl -fsS http://localhost:10000/ | grep -F "Sign in with GitHub"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://bcruz31.github.io' http://localhost:10000/signing/start)" = 401
       - if: always()
         run: |
           docker inspect -f '{{json .State}}' signing || true

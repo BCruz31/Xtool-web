@@ -85,6 +85,11 @@ enum XToolWebSigningMain {
                 team = selected
             } else if request.teamID == nil && teams.count == 1 {
                 team = teams[0]
+            } else if request.teamID == nil {
+                emit("team_required", ["ids": teams.map { $0.id.rawValue }.joined(separator: ",")])
+                guard let choice = readLine(), let selected = teams.first(where: { $0.id.rawValue == choice })
+                    else { throw SigningFailure.teamSelectionRequired }
+                team = selected
             } else {
                 throw SigningFailure.teamSelectionRequired
             }
@@ -92,7 +97,10 @@ enum XToolWebSigningMain {
                 auth: .xcode(.init(loginToken: token, teamID: team.id)),
                 targetDevice: .init(udid: request.udid, name: request.deviceName))
             emit("provisioning")
-            let signer = AutoSigner(context: context, confirmRevocation: { _ in false })
+            let signer = AutoSigner(context: context, confirmRevocation: { _ in
+                emit("revocation_blocked")
+                return false
+            })
             let bundle = try await signer.sign(app: app, status: { @Sendable _ in }, progress: { _ in },
                 didProvision: { @Sendable in emit("provisioned") })
             emit("signed", ["bundleID": bundle])

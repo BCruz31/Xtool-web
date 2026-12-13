@@ -1,0 +1,122 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #eff3fa;
+  color: #182645;
+  font: 17px/1.5 system-ui;
+}
+main {
+  width: min(100%, 620px);
+  padding: 20px;
+  margin: auto;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 32px;
+}
+strong {
+  font-size: 21px;
+}
+section {
+  background: white;
+  border-radius: 22px;
+  padding: clamp(16px, 5vw, 32px);
+  box-shadow: 0 6px 24px #12264a0a;
+  margin: 16px 0;
+}
+h1,
+h2 {
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  margin: 12px 0;
+}
+h2 {
+  font-size: 23px;
+}
+p,
+small {
+  color: #465771;
+}
+small {
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+input,
+select,
+button,
+a,
+progress {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+}
+input,
+select,
+button,
+a {
+  display: block;
+  padding: 12px;
+  margin: 6px 0 14px;
+  border: 1px solid #ccd6e5;
+  border-radius: 12px;
+  background: white;
+  color: inherit;
+}
+input[type="checkbox"] {
+  display: inline;
+  width: auto;
+}
+button,
+a {
+  background: #204dc4;
+  border: 0;
+  text-align: center;
+  color: white;
+  text-decoration: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+header button,
+#cancel,
+#stop,
+#apps button {
+  background: #e8efff;
+  color: #234ca7;
+}
+header button {
+  width: auto;
+  margin: 0;
+  background: white;
+}
+#apps button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#apps button[aria-pressed="true"] {
+  outline: 2px solid #204dc4;
+}
+img {
+  vertical-align: middle;
+  border-radius: 12px;
+  margin-right: 12px;
+}
+p {
+  overflow-wrap: anywhere;
+}
+[hidden] {
+  display: none !important;
+}

@@ -31,6 +31,7 @@ jobs:
           assert s.count(old) == 1
           p.write_text(s.replace(old, old + "\n        public init(udid: String, name: String) {\n            self.udid = udid\n            self.name = name\n        }\n"))
           PY
+          python3 signing/guard_revocation.py upstream
           cp signing/SigningMain.swift upstream/Sources/xtool/XTool.swift
       - name: Compile and smoke test adapter
         working-directory: upstream

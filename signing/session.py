@@ -75,6 +75,20 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
                         proc.stdin.write(reply + "\n")
                         proc.stdin.flush()
                         continue
+                    if name == "revocation_blocked":
+                        on_event(name)
+                        raise RuntimeError("Certificate replacement blocked")
+                    if name == "team_required":
+                        teams = event["ids"].split(",")
+                        if not all(t.isascii() and t.isalnum() and len(t)<=64 for t in teams):
+                            raise ValueError("Invalid personal teams")
+                        on_event(name, teams)
+                        choice = get_code()
+                        if choice not in teams:
+                            raise ValueError("Invalid team selection")
+                        proc.stdin.write(choice + "\n")
+                        proc.stdin.flush()
+                        continue
                     if name not in {"authenticating", "two_factor_required", "authenticated",
                                     "provisioning", "provisioned", "signed", "failed"}:
                         continue

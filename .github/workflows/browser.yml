@@ -13,7 +13,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save @playwright/test
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - run: |
-          python3 -m http.server 8000 &
-          npx playwright test studio/browser.spec.mjs
+          npx playwright test studio/browser.spec.mjs --browser chromium --browser webkit

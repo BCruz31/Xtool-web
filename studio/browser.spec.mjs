@@ -1,27 +1,76 @@
-import {test,expect} from "@playwright/test";
-test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-test("navigation and artifact handoff",async({page})=>{
- await page.route("https://xtool-import.earth2city.workers.dev/**",async route=>{
- const path=new URL(route.request().url()).pathname;
- await route.fulfill({json:path==="/health"?{authentication:"passed",storage:"passed"}:{key:"imports/12345678-1234-1234-1234-123456789abc.ipa"}});
- });
- await page.goto("http://localhost:8000/");
- await page.getByRole("button",{name:"Import IPA",exact:true}).first().click();
- await page.locator("#import-panel input[name=token]").fill("test");
- await page.locator("#import-check").click();
- await page.locator("#import-panel input[name=url]").fill("https://example.com/test.ipa");
- await page.locator("#import-import").click();
- await page.locator("#use-artifact").click();
- await expect(page.locator("#sign-panel")).toBeVisible();
- await expect(page.locator("#key")).toHaveValue("imports/12345678-1234-1234-1234-123456789abc.ipa");
- await expect(page.locator("#fields")).toHaveAttribute("disabled","");
- await expect(page.locator("#password")).toBeDisabled();
- await expect(page.locator("#appleID")).toBeDisabled();
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+import { test, expect } from "@playwright/test";
+import fs from "node:fs";
+test.use({
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+  ...(process.env.SYSTEM_CHROME
+    ? { launchOptions: { executablePath: "/usr/bin/chromium" } }
+    : {}),
 });
-test("Codemagic application selection",async({page})=>{
- await page.route("https://xtool-import.earth2city.workers.dev/studio/apps",route=>route.fulfill({json:{applications:[{id:"app1",name:"LEGACY"}]}}));
- await page.goto("http://localhost:8000/");
- await page.locator("#cm-connect").click();
- await expect(page.locator("#cm-app")).toHaveValue("app1");
+test("owner flow on a phone", async ({ page }) => {
+  const origin = "https://xtool-signing.onrender.com";
+  let verified = false;
+  const calls = [];
+  await page.route(origin + "/**", async (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname;
+    if (req.method() === "GET")
+      return route.fulfill({
+        path: "studio/" + (path === "/" ? "owner.html" : path.slice(1)),
+      });
+    calls.push(path);
+    expect(req.headers()["x-xtool-csrf"]).toBe("1");
+    expect(req.headers().authorization).toBeUndefined();
+    const data = req.postDataJSON();
+    const responses = {
+      ready: { storage: "passed", checks: { vault_configuration: "passed" } },
+      inventory: data.cursor
+        ? { artifacts: [{ key: "fixture", uploaded: new Date(), bytes: 2048 }] }
+        : { artifacts: [], cursor: "page2" },
+      preview: { name: "LEGACY", version: "1", bundle: "org.app" },
+      start: { id: "job" },
+      status: verified
+        ? { done: true, stage: "complete" }
+        : { done: false, stage: "two_factor_required" },
+      "2fa": {},
+      links: {
+        download: "https://example.com/signed",
+        manifest: origin + "/manifest/test.plist",
+      },
+    };
+    if (path.endsWith("/2fa")) verified = true;
+    return route.fulfill({ json: responses[path.split("/").pop()] });
+  });
+  await page.goto(origin);
+  await expect(page.locator("#appleID")).toBeDisabled();
+  await page.getByRole("button", { name: /LEGACY/ }).click();
+  await page.fill("#appleID", "test@example.com");
+  await page.fill("#password", "fixture");
+  await page.fill("#udid", "a".repeat(40));
+  await page.check("#consent");
+  await page.getByText("Authenticate and sign").click();
+  await expect(page.locator("#password")).toHaveValue("");
+  await page.fill("#code", "123456");
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
+  await page.locator("#links").click();
+  await expect(page.locator("#install")).toHaveAttribute(
+    "href",
+    /^itms-services:/,
+  );
+  await expect(page.locator("#download")).toHaveAttribute(
+    "href",
+    "https://example.com/signed",
+  );
+  expect(calls.filter((p) => p.endsWith("inventory"))).toHaveLength(2);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+});
+test("Pages entry directs sign-in to Render", () => {
+  expect(fs.readFileSync("index.html", "utf8")).toContain(
+    "https://xtool-signing.onrender.com/auth/github",
+  );
 });

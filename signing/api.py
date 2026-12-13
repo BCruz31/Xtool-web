@@ -21,6 +21,7 @@ class Job:
         self.cancel = threading.Event()
         self.codes = queue.Queue(maxsize=1)
         self.done = False
+        self.teams = []
 
 class Service:
     def __init__(self, binary, download=download_artifact, sign=sign_session, upload=return_signed_ipa):
@@ -53,9 +54,10 @@ class Service:
         return job.id
 
     def run(self, job, key, credentials):
-        def stage(value):
+        def stage(value, teams=None):
             with self.lock:
                 job.stage = value
+                job.teams = teams or []
         def code():
             try:
                 return job.codes.get(timeout=120)
@@ -73,7 +75,8 @@ class Service:
                 job.key = self.upload(output)
                 stage("complete")
         except Exception:
-            stage("canceled" if job.cancel.is_set() else "failed")
+            if job.stage != "revocation_blocked":
+                stage("canceled" if job.cancel.is_set() else "failed")
         finally:
             credentials.clear()
             with self.lock:
@@ -85,13 +88,18 @@ class Service:
             if not j or data.get("id") != j.id:
                 raise KeyError("Unknown session")
             if action == "status":
-                return {"id":j.id,"stage":j.stage,"done":j.done,"key":j.key}
+                return {"id":j.id,"stage":j.stage,"done":j.done,"key":j.key,"teams":j.teams}
             if j.done:
                 raise ValueError("Session finished")
             if action == "cancel":
                 j.cancel.set()
                 try: j.codes.put_nowait(None)
                 except queue.Full: pass
+            elif action == "team":
+                if j.stage != "team_required" or data.get("teamID") not in j.teams or j.cancel.is_set():
+                    raise ValueError("Invalid selection")
+                j.codes.put_nowait(data["teamID"])
+                j.stage = "provisioning"
             elif action == "2fa":
                 v = data.get("code")
                 if j.stage != "two_factor_required" or not isinstance(v,str) or not re.fullmatch(r"[0-9]{6}",v):

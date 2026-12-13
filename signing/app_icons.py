@@ -31,3 +31,22 @@ def inspect_app(app):
 def verify_icons(before, app):
     if before["resources"] != inspect_app(app)["resources"]:
         raise ValueError("Application icon resources changed during signing")
+
+def original_png(app, meta):
+    from io import BytesIO
+    from PIL import Image
+    for name in sorted(meta["resources"], reverse=True):
+        path = app / name
+        if not name.endswith(".png") or path.stat().st_size > 1024**2:
+            continue
+        data = path.read_bytes()
+        try:
+            with Image.open(BytesIO(data), formats=["PNG"]) as image:
+                if image.width != image.height or image.width > 1024:
+                    continue
+                image.verify()
+            with Image.open(BytesIO(data), formats=["PNG"]) as image:
+                image.load()
+            return data
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+            continue
