@@ -7,7 +7,7 @@ COPY signing/SigningMain.swift Sources/xtool/XTool.swift
 RUN python3 -c 'from pathlib import Path; p=Path("Sources/XKit/Signer/SigningContext.swift"); s=p.read_text(); k="        public var name: String\n"; assert s.count(k)==1; p.write_text(s.replace(k,k+"\n        public init(udid: String, name: String) {\n            self.udid = udid\n            self.name = name\n        }\n"))'
 RUN swift build --product xtool -j 2 && mkdir -p /out && cp .build/debug/xtool /out/xtool && /out/xtool --web-self-test | grep self_test_passed
 FROM swift:6.4.2-jammy
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates libcurl4 libxml2 libssl3 liblzma5 zlib1g && pip3 install --no-cache-dir boto3 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates libcurl4 libxml2 libssl3 liblzma5 zlib1g && pip3 install --no-cache-dir boto3 cryptography && rm -rf /var/lib/apt/lists/*
 COPY --from=build /native/usr /usr
 COPY --from=build /out/xtool /opt/xtool/bin/xtool
 RUN ldconfig && /opt/xtool/bin/xtool --web-self-test | grep self_test_passed && useradd --create-home --uid 10001 xtool
