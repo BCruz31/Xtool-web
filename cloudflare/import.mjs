@@ -8,7 +8,7 @@ export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(req.method==="GET"&&path==="/health")return reply(200,{status:"reachable"});
  if(path==="/internal/signing/artifact")return signingArtifact(req,env);
- const building=req.method==="POST"&&["/studio/apps","/studio/app","/studio/start","/studio/status","/studio/actions","/studio/cancel"].includes(path);
+ const building=req.method==="POST"&&["/studio/apps","/studio/app","/studio/start","/studio/status","/studio/actions","/studio/cancel","/studio/artifact"].includes(path);
  const downloading=req.method==="GET"&&path==="/signing/download";
  const probe=req.method==="POST"&&path==="/health";
  const uploading=req.method==="POST"&&["/upload/start","/upload/part","/upload/complete","/upload/abort"].includes(path);
