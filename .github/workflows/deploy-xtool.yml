@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/deploy-xtool.yml'
+      - 'import/index.html'
       - 'cloudflare/import.mjs'
       - 'cloudflare/upload.mjs'
       - 'cloudflare/import.wrangler.toml'
@@ -24,6 +25,25 @@ jobs:
           node-version: '22'
       - name: Check Worker syntax
         run: node --check cloudflare/import.mjs && node --check cloudflare/upload.mjs
+      - name: Test frontend upload progress
+        run: |
+          node --input-type=module <<'JS'
+          import vm from 'node:vm';
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const html=fs.readFileSync('import/index.html','utf8');
+          const elements={}; const el=k=>elements[k]??={disabled:false,value:'',textContent:''};
+          const form=el('form');form.elements={token:{value:'test'},url:{value:''}};
+          const values=[];Object.defineProperty(el('#progress'),'value',{set(v){values.push(v)}});
+          el('#file').files=[new Blob([new Uint8Array(8*1024*1024+4)])];
+          const calls=[];
+          const fetch=async(url,opt)=>{const p=new URL(url).pathname;calls.push(p);let data={};if(p==='/health')data={authentication:'passed',storage:'passed'};if(p==='/upload/start')data={session:'test',partSize:8*1024*1024};if(p==='/upload/part')data={partNumber:Number(new URL(url).searchParams.get('number')),etag:'test'};if(p==='/upload/complete')data={bytes:8*1024*1024+4};return {ok:true,json:async()=>data}};
+          vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],{document:{querySelector:el},fetch,Blob,AbortController,JSON,Math,Error});
+          await el('#check').onclick();await el('#upload').onclick();
+          assert.deepEqual(calls,['/health','/upload/start','/upload/part','/upload/part','/upload/complete']);
+          assert.equal(values[0],0);assert.ok(values[1]>0&&values[1]<100);assert.equal(values[2],100);assert.equal(el('#amount').textContent,'Upload complete');
+          console.log('Frontend progress test passed');
+          JS
       - name: Deploy import Worker
         working-directory: cloudflare
         env:
@@ -40,8 +60,8 @@ jobs:
           url=https://xtool-import.earth2city.workers.dev/health
           curl --fail --silent --show-error --retry 4 --retry-all-errors "$url" | jq -e '.status == "reachable"'
           if [ -z "$XTOOL_API_TOKEN" ]; then
-            echo "::warning::XTOOL_API_TOKEN repository secret missing; authenticated storage probe not run"
-            exit 0
+            echo "::error::XTOOL_API_TOKEN repository secret missing"
+            exit 1
           fi
           code=$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X POST "$url")
           test "$code" = 401
