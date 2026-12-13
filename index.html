@@ -12,7 +12,7 @@
 <button>Authenticate and sign</button></fieldset></form>
 <progress id="progress" max="9" value="0"></progress><p id="status" role="status">Not connected</p>
 <form id="verify" hidden autocomplete="off"><label>Apple verification code<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label><button>Submit code</button></form>
-<button id="cancel" disabled>Cancel signing</button><label>R2 download access token<input id="downloadToken" type="password" disabled></label><button id="download" disabled>Download signed IPA</button>
+<button id="cancel" disabled>Cancel signing</button><label>R2 download access token<input id="downloadToken" type="password" disabled></label><button id="download" disabled>Download signed IPA</button><button id="install" disabled>Install App (experimental)</button><p>iOS acceptance of personal development provisioning is not verified.</p>
 </section></main><script>
 function showPanel(name){for(const n of ["build","import","sign"])document.getElementById(n+"-panel").hidden=n!==name;for(const b of document.querySelectorAll("[data-panel]"))b.setAttribute("aria-pressed",String(b.dataset.panel===name));}
 for(const b of document.querySelectorAll("[data-panel]"))b.onclick=()=>showPanel(b.dataset.panel);
