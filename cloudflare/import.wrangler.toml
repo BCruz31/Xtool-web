@@ -3,4 +3,4 @@ main = "import.mjs"
 compatibility_date = "2026-01-01"
 [[r2_buckets]]
 binding = "ARTIFACTS"
-bucket_name = "xtool-private-artifacts"
+bucket_name = "xtool112"
