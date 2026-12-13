@@ -1,0 +1,32 @@
+workflows:
+  xtool-test-unsigned:
+    name: XTool Test - unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment:
+      xcode: latest
+    scripts:
+      - name: Inspect compiler environment
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Compile native test
+        script: |
+          set -euo pipefail
+          rm -rf ota/build
+          bash ota/build.sh
+      - name: Verify device binary and IPA
+        script: |
+          set -euo pipefail
+          binary=ota/build/Payload/XToolTest.app/XToolTest
+          xcrun lipo -verify_arch arm64 "$binary"
+          xcrun vtool -show-build "$binary" | tee ota/build/platform.txt
+          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' ota/build/platform.txt
+          unzip -t ota/build/XToolTest-unsigned.ipa
+          unzip -Z1 ota/build/XToolTest-unsigned.ipa | grep -Fx 'Payload/XToolTest.app/XToolTest'
+          shasum -a 256 ota/build/XToolTest-unsigned.ipa > ota/build/sha256.txt
+    artifacts:
+      - ota/build/XToolTest-unsigned.ipa
+      - ota/build/sha256.txt
+      - ota/build/platform.txt
