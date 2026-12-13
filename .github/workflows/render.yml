@@ -15,9 +15,24 @@ jobs:
       - run: docker build -t xtool-signing .
       - run: |
           docker run -d --name signing -p 10000:10000 -e SIGNING_API_TOKEN=test-only-token-012345678901234567890 -e SIGNING_SERVICE_TOKEN=test-only-token-012345678901234567890 -e R2_ACCESS_KEY_ID=test -e R2_SECRET_ACCESS_KEY=test xtool-signing
-          curl --retry 20 --retry-connrefused --retry-delay 2 -fsS http://localhost:10000/health | jq -e '.ok'
+          ready=false
+          for attempt in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Running}}' signing)" != true ]; then
+              docker inspect -f '{{json .State}}' signing
+              docker logs signing
+              exit 1
+            fi
+            if curl --connect-timeout 2 --max-time 5 -fsS http://localhost:10000/health | jq -e '.ok == true'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:10000/signing/start)" = 401
           curl -fsS -D /tmp/headers -o /dev/null -X OPTIONS -H 'Origin: https://bcruz31.github.io' http://localhost:10000/signing/start
           grep -i 'Access-Control-Allow-Origin: https://bcruz31.github.io' /tmp/headers
       - if: always()
-        run: docker logs signing || true
+        run: |
+          docker inspect -f '{{json .State}}' signing || true
+          docker logs signing || true
