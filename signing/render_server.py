@@ -1,5 +1,10 @@
 """Render TLS ingress adapter; existing signing API stays unchanged."""
 import os
+import json
+import re
+import base64
+from app_icons import inspect_app
+from ipa_archive import extract_ipa
 import hmac
 import tempfile
 import uuid
@@ -10,7 +15,7 @@ from http.server import ThreadingHTTPServer
 from api import Service, handler
 
 ORIGIN = "https://bcruz31.github.io"
-ROUTES = {"/signing/" + x for x in ("start", "status", "2fa", "cancel", "ready")}
+ROUTES = {"/signing/" + x for x in ("start", "status", "2fa", "cancel", "ready", "preview")}
 
 def storage_probe():
     import boto3
@@ -56,6 +61,31 @@ def make_handler(service, token, probe=storage_probe):
                 return self.reply(404, {"error": "Not found"})
             if self.headers.get("Origin") not in (None, ORIGIN):
                 return self.reply(403, {"error": "Forbidden"})
+            if self.path == "/signing/preview":
+                if not hmac.compare_digest(self.headers.get("Authorization","").encode(), ("Bearer "+token).encode()):
+                    return self.reply(401, {"error":"Unauthorized"})
+                try:
+                    self.connection.settimeout(10)
+                    n=int(self.headers.get("Content-Length","0"))
+                    if not 0<n<=4096: raise ValueError()
+                    key=json.loads(self.rfile.read(n))["key"]
+                    if not isinstance(key,str) or not re.fullmatch(r"imports/[0-9a-fA-F-]{36}\.ipa",key): raise ValueError()
+                    with tempfile.TemporaryDirectory() as d:
+                        source=Path(d)/"input.ipa"
+                        download_artifact(key,source)
+                        app=extract_ipa(source,Path(d)/"archive")
+                        meta=inspect_app(app)
+                        meta["icon"]=None
+                        for name in sorted(meta["resources"]):
+                            p=app/name
+                            if name.endswith(".png") and p.stat().st_size<=1024*1024:
+                                data=p.read_bytes()
+                                if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                                    meta["icon"]="data:image/png;base64,"+base64.b64encode(data).decode("ascii")
+                                    break
+                        return self.reply(200,meta)
+                except Exception:
+                    return self.reply(422,{"error":"Preview unavailable"})
             if self.path == "/signing/ready":
                 if not hmac.compare_digest(self.headers.get("Authorization","").encode(), ("Bearer "+token).encode()):
                     return self.reply(401, {"error":"Unauthorized"})
