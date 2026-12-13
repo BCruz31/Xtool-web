@@ -34,7 +34,7 @@ class ReadinessTest(unittest.TestCase):
     def test_diagnostic_stages(self):
         import json
         token = "test-token-" * 4
-        checks = dict(r2_write="passed", worker_retrieval="failed",
+        checks = dict(r2_write="passed", r2_read="failed",
                       r2_delete="passed", vault_configuration="failed")
         server = ThreadingHTTPServer(("127.0.0.1", 0),
             make_handler(Service("unused"), token, lambda: checks.copy()))
@@ -56,13 +56,13 @@ class ReadinessTest(unittest.TestCase):
             status, body = request(token)
             self.assertEqual(status, 503)
             self.assertEqual(body["checks"], checks)
-            checks["worker_retrieval"] = "passed"
+            checks["r2_read"] = "passed"
             status, body = request(token)
             self.assertEqual(status, 503)
             self.assertEqual(body["storage"], "passed")
             checks["vault_configuration"] = "passed"
             self.assertEqual(request(token)[0], 200)
-            for stage in ("r2_write", "worker_retrieval", "r2_delete"):
+            for stage in ("r2_write", "r2_read", "r2_delete"):
                 checks[stage] = "failed"
                 self.assertEqual(request(token)[0], 503)
                 checks[stage] = "passed"
