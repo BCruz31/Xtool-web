@@ -1,0 +1,14 @@
+name: Signing security tests
+on:
+  push:
+    branches: [main]
+    paths: ['signing/**', '.github/workflows/signing-security.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 -m unittest discover -s signing -v
