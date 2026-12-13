@@ -9,7 +9,7 @@ import hmac
 import tempfile
 import uuid
 from pathlib import Path
-from storage import download_artifact
+from storage import download_artifact, r2_client
 import subprocess
 from http.server import ThreadingHTTPServer
 from api import Service, handler
@@ -18,30 +18,26 @@ ORIGIN = "https://bcruz31.github.io"
 ROUTES = {"/signing/" + x for x in ("start", "status", "2fa", "cancel", "ready", "preview")}
 
 def storage_probe():
-    checks = dict(r2_write='not_run', worker_retrieval='not_run', r2_delete='not_run', vault_configuration='failed')
+    checks = dict(r2_write='not_run', r2_read='not_run', r2_delete='not_run', vault_configuration='failed')
     try:
         if len(base64.b64decode(os.environ.get('SIGNING_VAULT_KEY',''), validate=True)) == 32:
             checks['vault_configuration'] = 'passed'
     except (ValueError, TypeError):
         pass
-    import boto3
-    from botocore.config import Config
-    client = boto3.client("s3", endpoint_url="https://3f06e212924ca5f493f4929284435c2c.r2.cloudflarestorage.com",
-        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"], aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-        region_name="auto", config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=10, retries={"max_attempts":1}))
+    client = r2_client()
     key = "imports/" + str(uuid.uuid4()) + ".ipa"
     value = os.urandom(32)
     try:
         checks["r2_write"] = "failed"
         client.put_object(Bucket="xtool112", Key=key, Body=value)
         checks["r2_write"] = "passed"
-        checks["worker_retrieval"] = "failed"
+        checks["r2_read"] = "failed"
         with tempfile.TemporaryDirectory() as d:
             target = Path(d)/"probe"
-            download_artifact(key,target)
+            download_artifact(key,target,client)
             if target.read_bytes() != value:
                 raise RuntimeError("Storage mismatch")
-            checks["worker_retrieval"] = "passed"
+            checks["r2_read"] = "passed"
     except Exception:
         pass
     finally:
@@ -111,7 +107,7 @@ def make_handler(service, token, probe=storage_probe):
                     checks = probe()
                     if checks is None:
                         return self.reply(200, {"authentication":"passed","storage":"passed"})
-                    storage_ok = all(checks[k] == "passed" for k in ("r2_write","worker_retrieval","r2_delete"))
+                    storage_ok = all(checks[k] == "passed" for k in ("r2_write","r2_read","r2_delete"))
                     ok = storage_ok and checks["vault_configuration"] == "passed"
                     return self.reply(200 if ok else 503, {"authentication":"passed","storage":"passed" if storage_ok else "failed","checks":checks})
                 except Exception:
@@ -120,7 +116,7 @@ def make_handler(service, token, probe=storage_probe):
     return RenderHandler
 
 if __name__ == "__main__":
-    for key in ("SIGNING_API_TOKEN", "SIGNING_SERVICE_TOKEN"):
+    for key in ("SIGNING_API_TOKEN",):
         if len(os.environ.get(key, "")) < 32:
             raise SystemExit("Missing or short " + key)
     for key in ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"):
