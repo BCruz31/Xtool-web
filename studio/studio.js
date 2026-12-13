@@ -5,10 +5,13 @@ let ready=false;
 const R2="https://xtool-import.earth2city.workers.dev";
 const stages=["retrieving","authenticating","two_factor_required","authenticated","provisioning","provisioned","signed","packaging","returning","complete"];
 let id=null,token=null,key=null,timer=null,busy=false;
+function failure(status){
+ return ({401:"Signing access token rejected",403:"Request origin rejected",404:"Signing endpoint unavailable",422:"Application inspection failed",503:"Signing service or storage unavailable"})[status]||"Request failed ("+status+")";
+}
 async function request(action,data){
  if(!API)throw Error("Service unavailable");
  const res=await fetch(API+"/signing/"+action,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(data),redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
- if(!res.ok)throw Error("Signing request failed ("+res.status+")");
+ if(!res.ok)throw Error(failure(res.status));
  return res.json();
 }
 function render(s){
@@ -36,13 +39,14 @@ const gate=document.getElementById("sign-ready");
 if(gate)gate.onclick=async()=>{
  if(busy)return;
  ready=false;$("fields").disabled=true;gate.disabled=true;
- token=$("ready-token").value;$("ready-token").value="";
+ token=$("ready-token").value.trim()||token;$("ready-token").value="";
+ if(!token){$("notice").textContent="Enter your signing access token.";gate.disabled=false;return;}
  try{
  const result=await request("ready",{});
  if(result.authentication!=="passed"||result.storage!=="passed")throw Error();
  ready=true;$("fields").disabled=false;
  $("notice").textContent="Storage verified. Original XTool uses private Apple APIs and a third-party Anisette service to emulate a Mac. Your credentials pass through this signing backend. Consider using a secondary Apple ID.";
- }catch{token=null;$("notice").textContent="Readiness failed. Apple credentials remain disabled.";}
+ }catch(e){$("notice").textContent=(e instanceof TypeError?"Unable to reach signing service":e.message||"Readiness verification failed")+". Apple credentials remain disabled.";}
  finally{gate.disabled=false;}
 };
 
@@ -68,15 +72,16 @@ if(gate){
   if(busy)return;
   preview.disabled=true;result.textContent="Inspecting application…";
   try{
-   const access=token||$("ready-token").value;
+   const access=$("ready-token").value.trim()||token;
+   if(!access)throw Error("Enter your signing access token");
    const res=await fetch(API+"/signing/preview",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({key:$("key").value}),redirect:"error",cache:"no-store"});
-   if(!res.ok)throw Error();
+   if(!res.ok)throw Error(failure(res.status));
    const m=await res.json();
    result.textContent=[m.name,m.version,m.bundle].filter(Boolean).join(" · ");
    if(typeof m.icon==="string"&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(m.icon)){
     const img=document.createElement("img");img.src=m.icon;img.alt="Original application icon";img.width=80;img.height=80;result.prepend(img);
    }else result.append(document.createTextNode(" — Icon preview unavailable; compiled assets may be present."));
-  }catch{result.textContent="Application preview unavailable.";}
+  }catch(e){result.textContent=e instanceof TypeError?"Unable to reach signing service":e.message||"Application preview unavailable.";}
   finally{preview.disabled=false;}
  };
 }
