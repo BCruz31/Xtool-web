@@ -1,0 +1,30 @@
+name: XTool signing adapter verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['signing/**', '.github/workflows/signing-linux.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: xtool-org/xtool
+          ref: 27c3022a2c029a18c3ce25915b4233caf823d6a0
+          path: upstream
+          persist-credentials: false
+      - name: Prepare isolated adapter build
+        run: |
+          test "$(git -C upstream rev-parse HEAD)" = 27c3022a2c029a18c3ce25915b4233caf823d6a0
+          cp signing/SigningMain.swift upstream/Sources/xtool/XTool.swift
+      - name: Compile and smoke test adapter
+        working-directory: upstream
+        run: |
+          docker compose run --build -e XTL_CI=1 xtool bash -c 'set -e; swift build --product xtool; .build/debug/xtool --web-self-test | grep -F self_test_passed; if printf "{}\\n" | .build/debug/xtool; then exit 1; fi'
