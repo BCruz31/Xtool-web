@@ -64,8 +64,7 @@ def package_ipa(root, output):
         with output.open("xb") as handle:
             created = True
             with zipfile.ZipFile(handle, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-                created = True
-            for path in sorted(root.rglob("*")):
+                for path in sorted(root.rglob("*")):
                     if path.is_symlink() or not (path.is_dir() or path.is_file()):
                         raise ValueError("Unsafe output entry")
                     archive.write(path, path.relative_to(root).as_posix())
@@ -76,6 +75,5 @@ def package_ipa(root, output):
             raise ValueError("Output too large")
     except Exception:
         if created:
-            if created:
             output.unlink(missing_ok=True)
         raise
