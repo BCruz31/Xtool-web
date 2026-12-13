@@ -1,1 +1,57 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>XTool Web</title><style>body{background:#10141c;color:#e7edf7;font:16px system-ui;margin:0}main{max-width:720px;margin:auto;padding:24px}section{background:#1b2330;border:1px solid #344154;border-radius:14px;padding:18px;margin:16px 0}label{display:block;margin:12px 0 5px}input,button{box-sizing:border-box;width:100%;padding:12px;border-radius:8px;border:1px solid #526078;background:#10141c;color:inherit;font:inherit}button{background:#2858a5;margin-top:12px}p{color:#b5c0d0}pre{white-space:pre-wrap}</style><main><h1>XTool Web</h1><p>iOS development workspace · Prototype</p><section><h2>Project configuration</h2><form><label>GitHub repository<input name="repository" required value="BCruz31/legacy-fighting-mmorpg"></label><label>Git ref<input name="ref" required placeholder="Enter verified ref"></label><label>Godot version<input name="engine" required value="4.5.1"></label><button>Export build configuration</button></form></section><section><h2>Build and signing status</h2><p>Compiler backend: not connected</p><p>Apple authentication: not implemented</p><p>IPA signing: not implemented</p><p>Safari installation: unverified</p><p>No Apple credentials are collected.</p></section><section><h2>Configuration preview</h2><pre id="log">No configuration exported.</pre></section></main><script>document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const data={...Object.fromEntries(new FormData(e.target)),platform:'ios',architecture:'arm64',signing:'personal-development'};const json=JSON.stringify(data,null,2);document.querySelector('#log').textContent=json;const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='xtool-build.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)})</script></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>XTool Web</title><style>body{background:#10141c;color:#e7edf7;font:16px system-ui;margin:0}main{max-width:720px;margin:auto;padding:20px}section{background:#1b2330;border:1px solid #344154;border-radius:14px;padding:18px;margin:16px 0}label{display:block;margin:12px 0 5px}input,button{box-sizing:border-box;width:100%;padding:12px;border-radius:8px;border:1px solid #526078;background:#10141c;color:inherit;font:inherit}input[type=checkbox]{width:auto}button{background:#2858a5;margin-top:12px}button:disabled{opacity:.5}p{color:#b5c0d0}pre{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;gap:8px;flex-wrap:wrap}nav button{flex:1;width:auto}progress{width:100%}a{color:#a8cfff}</style></head><body><main><h1>XTool Web</h1><p>iOS development workspace</p><nav aria-label="Workspace"><button data-panel="build">Build</button><button data-panel="import">Import IPA</button><button data-panel="sign">Sign IPA</button></nav><section id="build-panel"><h2>Build Studio</h2><p>Codemagic live build integration is not connected. Export a build configuration below.</p><h2>Project configuration</h2><form><label>GitHub repository<input name="repository" required value="BCruz31/legacy-fighting-mmorpg"></label><label>Git ref<input name="ref" required placeholder="Enter verified ref"></label><label>Godot version<input name="engine" required value="4.5.1"></label><button>Export build configuration</button></form><pre id="log">No configuration exported.</pre></section><section id="import-panel" hidden><h2>Private IPA import</h2><p>Connected to XTool's dedicated Worker. No Codemagic API token needed.</p>
+<form autocomplete="off"><label>XTool access token<input name="token" type="password" required></label><button type="button" id="import-check">Check authentication and storage</button><label>Temporary Codemagic download URL<input name="url" type="password" required></label><button id="import-import" disabled>Import IPA</button></form><section><h2>Upload from Files</h2><input id="import-file" type="file" accept=".ipa,.zip,application/octet-stream,application/zip"><button id="import-upload" disabled>Upload IPA</button><button id="import-cancel" disabled>Cancel upload</button><progress id="import-progress" max="100" value="0" style="width:100%"></progress><p id="import-amount" role="status"></p></section><pre id="import-status" role="status"></pre>
+<button id="use-artifact" disabled>Continue to signing</button></section><section id="sign-panel" hidden><h2>Signing Studio</h2><p id="notice">Signing service not yet configured. Do not enter real Apple credentials.</p>
+<form id="start" autocomplete="off"><fieldset id="fields" disabled>
+<label>Signing access token<input id="token" type="password" required></label>
+<label>R2 unsigned artifact key<input id="key" required placeholder="imports/… .ipa"></label>
+<label>Apple account<input id="appleID" type="email" required></label>
+<label>Password<input id="password" type="password" required></label>
+<label>Device UDID<input id="udid" required></label>
+<label>Device name<input id="deviceName" required></label>
+<label><input id="consent" type="checkbox" required> I authorize registration of this device and development signing with my Apple account.</label>
+<button>Authenticate and sign</button></fieldset></form>
+<progress id="progress" max="9" value="0"></progress><p id="status" role="status">Not connected</p>
+<form id="verify" hidden autocomplete="off"><label>Apple verification code<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label><button>Submit code</button></form>
+<button id="cancel" disabled>Cancel signing</button><label>R2 download access token<input id="downloadToken" type="password" disabled></label><button id="download" disabled>Download signed IPA</button>
+</section></main><script>
+function showPanel(name){for(const n of ["build","import","sign"])document.getElementById(n+"-panel").hidden=n!==name;for(const b of document.querySelectorAll("[data-panel]"))b.setAttribute("aria-pressed",String(b.dataset.panel===name));}
+for(const b of document.querySelectorAll("[data-panel]"))b.onclick=()=>showPanel(b.dataset.panel);
+showPanel("build");
+(()=>{document.querySelector('#build-panel form').addEventListener('submit',e=>{e.preventDefault();const data={...Object.fromEntries(new FormData(e.target)),platform:'ios',architecture:'arm64',signing:'personal-development'};const json=JSON.stringify(data,null,2);document.querySelector('#log').textContent=json;const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='xtool-build.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)})})();
+(()=>{
+const origin="https://xtool-import.earth2city.workers.dev",form=document.querySelector("#import-panel form"),status=document.querySelector("#import-status"),submit=document.querySelector("#import-import"),check=document.querySelector("#import-check");
+let verifiedToken=null;
+const upload=document.querySelector("#import-upload"),cancel=document.querySelector("#import-cancel"),file=document.querySelector("#import-file"),progress=document.querySelector("#import-progress"),amount=document.querySelector("#import-amount");let busy=false,controller=null;
+form.elements.token.oninput=()=>{verifiedToken=null;submit.disabled=true;upload.disabled=true};
+async function request(path,token,body){const r=await fetch(origin+path,{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});return {ok:r.ok,data:await r.json()}}
+check.onclick=async()=>{const token=form.elements.token.value;verifiedToken=null;submit.disabled=true;upload.disabled=true;check.disabled=true;try{status.textContent="Checking…";const r=await request("/health",token,{});status.textContent=JSON.stringify(r.data,null,2);if(r.ok&&r.data.authentication==="passed"&&r.data.storage==="passed"&&form.elements.token.value===token){verifiedToken=token;submit.disabled=false;upload.disabled=false}}catch{status.textContent="Health check failed"}finally{check.disabled=false}};
+form.onsubmit=async e=>{e.preventDefault();if(!verifiedToken||verifiedToken!==form.elements.token.value)return;submit.disabled=true;upload.disabled=true;check.disabled=true;try{status.textContent="Importing…";const r=await request("/import",verifiedToken,{url:form.elements.url.value});status.textContent=JSON.stringify(r.data,null,2)}catch{status.textContent="Import failed"}finally{verifiedToken=null;form.elements.token.value="";form.elements.url.value="";check.disabled=false}};
+async function send(path,token,body,session,signal){
+ const headers={"Authorization":"Bearer "+token,"Content-Type":body instanceof Blob?"application/octet-stream":"application/json"};
+ if(session)headers["X-Upload-Session"]=session;
+ const r=await fetch(origin+path,{method:"POST",headers,body:body instanceof Blob?body:JSON.stringify(body),signal,redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
+ const data=await r.json();if(!r.ok)throw Error(data.error||"Upload failed");return data;
+}
+cancel.onclick=()=>controller?.abort();
+upload.onclick=async()=>{
+ if(busy||!verifiedToken||verifiedToken!==form.elements.token.value)return;
+ const f=file.files[0];if(!f||f.size<4||f.size>512*1024*1024){status.textContent="Select an IPA or ZIP up to 512 MiB";return;}
+ const token=verifiedToken;let session=null;busy=true;controller=new AbortController();const signal=controller.signal;
+ upload.disabled=submit.disabled=check.disabled=file.disabled=form.elements.token.disabled=true;cancel.disabled=false;progress.value=0;amount.textContent="Starting upload…";
+ try{
+ const start=await send("/upload/start",token,{size:f.size},null,signal);session=start.session;const parts=[];
+ for(let offset=0;offset<f.size;offset+=start.partSize){
+ const end=Math.min(f.size,offset+start.partSize),number=parts.length+1;let result;
+ for(let attempt=0;attempt<3;attempt++){try{result=await send("/upload/part?number="+number,token,f.slice(offset,end),session,signal);break}catch(e){if(signal.aborted||attempt===2)throw e;}}
+ parts.push(result);progress.value=100*end/f.size;amount.textContent=(end/1048576).toFixed(1)+" / "+(f.size/1048576).toFixed(1)+" MiB uploaded";
+ }
+ cancel.disabled=true;amount.textContent="Finalizing…";const result=await send("/upload/complete",token,{parts},session,signal);session=null;status.textContent=JSON.stringify(result,null,2);amount.textContent="Upload complete";
+ }catch(e){let cleanup=true;if(session){try{await send("/upload/abort",token,{},session)}catch{cleanup=false}}status.textContent=(signal.aborted?"Upload cancelled":e.message)+(cleanup?"":"; cleanup not confirmed");amount.textContent="Upload stopped";}
+ finally{busy=false;controller=null;verifiedToken=null;form.elements.token.value="";file.value="";check.disabled=file.disabled=form.elements.token.disabled=false;cancel.disabled=true;}
+};
+
+const use=document.getElementById("use-artifact");let artifact=null;
+new MutationObserver(()=>{try{const v=JSON.parse(status.textContent);if(typeof v.key==="string"&&v.key.startsWith("imports/")){artifact=v.key;use.disabled=false;}}catch{}}).observe(status,{childList:true,characterData:true,subtree:true});
+use.onclick=()=>{if(artifact){document.getElementById("key").value=artifact;showPanel("sign");}};
+})();
+</script><script src="studio/studio.js"></script></body></html>
