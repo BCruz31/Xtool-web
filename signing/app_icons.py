@@ -1,0 +1,33 @@
+import hashlib
+import plistlib
+import re
+
+def inspect_app(app):
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    names = []
+    for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
+        primary = info.get(key, {}).get("CFBundlePrimaryIcon", {})
+        names.extend(primary.get("CFBundleIconFiles", []))
+        if primary.get("CFBundleIconName"):
+            names.append(primary["CFBundleIconName"])
+    names.extend(info.get("CFBundleIconFiles", []))
+    if info.get("CFBundleIconFile"):
+        names.append(info["CFBundleIconFile"])
+    names = [n.removesuffix(".png") for n in names if isinstance(n,str) and "/" not in n]
+    resources = {}
+    for path in app.iterdir():
+        if path.is_file() and (path.name == "Assets.car" or any(
+            re.fullmatch(re.escape(n)+r"(?:@[123]x)?(?:~ipad|~iphone)?\.png",path.name) for n in names)):
+            with path.open("rb") as f:
+                h = hashlib.sha256()
+                for chunk in iter(lambda:f.read(1024*1024),b""):
+                    h.update(chunk)
+            resources[path.name] = h.hexdigest()
+    return {"name":info.get("CFBundleDisplayName",info.get("CFBundleName","")),
+            "bundle":info.get("CFBundleIdentifier",""),
+            "version":info.get("CFBundleShortVersionString",info.get("CFBundleVersion","")),
+            "resources":resources}
+
+def verify_icons(before, app):
+    if before["resources"] != inspect_app(app)["resources"]:
+        raise ValueError("Application icon resources changed during signing")
