@@ -7,12 +7,19 @@ export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(req.method==="GET"&&path==="/health")return reply(200,{status:"reachable"});
  if(path==="/internal/signing/artifact")return signingArtifact(req,env);
+ const downloading=req.method==="GET"&&path==="/signing/download";
  const probe=req.method==="POST"&&path==="/health";
  const uploading=req.method==="POST"&&["/upload/start","/upload/part","/upload/complete","/upload/abort"].includes(path);
- if(!probe&&!uploading&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
+ if(!downloading&&!probe&&!uploading&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
  if(!env.XTOOL_API_TOKEN||env.XTOOL_API_TOKEN.length<32||!env.ARTIFACTS)return reply(503,{error:"Not configured"});
  const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
  const a=await hash(req.headers.get("Authorization")||""),b=await hash("Bearer "+env.XTOOL_API_TOKEN);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply(401,{error:"Unauthorized"});
+ if(downloading){
+ const key=new URL(req.url).searchParams.get("key")||"";
+ if(!/^signed\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.ipa$/i.test(key))return reply(400,{error:"Invalid artifact"});
+ const obj=await env.ARTIFACTS.get(key);if(!obj)return reply(404,{error:"Artifact missing"});
+ return new Response(obj.body,{headers:{...headers,"Content-Type":"application/octet-stream","Content-Disposition":"attachment; filename=Legacy-signed.ipa","Content-Length":String(obj.size)}});
+ }
  if(uploading)return upload(req,env,reply,path);
  if(probe){
  const key="health/"+crypto.randomUUID();
