@@ -25,7 +25,7 @@ export default {async fetch(req,env){
  res=await fetch(u,{redirect:"manual"});
  if(res.status>=300&&res.status<400){const loc=res.headers.get("Location");await res.body?.cancel();u=new URL(loc,u);continue;}break;
  }
- if(!res?.ok||!res.body)return reply(502,{error:"Artifact unavailable"});
+ if(!res?.ok||!res.body){const status=res?.status||0;await res?.body?.cancel();return reply(502,{error:"Artifact unavailable",upstreamStatus:status,hint:status===401||status===403?"Download requires authorization or link has expired":status===404||status===410?"Artifact missing or expired":status>=300&&status<400?"Redirect limit reached":"Upstream download failed"});}
  const max=512*1024*1024;const length=Number(res.headers.get("Content-Length"));if(length>max){await res.body.cancel();return reply(413,{error:"Artifact too large"});}
  const stream=res.body.getReader();let total=0,prefix=[];
  while(prefix.length<4){const {done,value}=await stream.read();if(done)return reply(422,{error:"Invalid archive"});prefix.push(...value.subarray(0,4-prefix.length));if(prefix.length>=4){if(prefix.join(",")!=="80,75,3,4"){await stream.cancel();return reply(422,{error:"Not a ZIP archive"});}const key="imports/"+crypto.randomUUID()+".ipa";
