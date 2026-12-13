@@ -1,3 +1,4 @@
+import {signingArtifact} from "./signing-artifact.mjs";
 import {upload} from "./upload.mjs";
 export default {async fetch(req,env){
  const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":"https://bcruz31.github.io","Access-Control-Allow-Headers":"Authorization, Content-Type, X-Upload-Session","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
@@ -5,6 +6,7 @@ export default {async fetch(req,env){
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  const path=new URL(req.url).pathname;
  if(req.method==="GET"&&path==="/health")return reply(200,{status:"reachable"});
+ if(path==="/internal/signing/artifact")return signingArtifact(req,env);
  const probe=req.method==="POST"&&path==="/health";
  const uploading=req.method==="POST"&&["/upload/start","/upload/part","/upload/complete","/upload/abort"].includes(path);
  if(!probe&&!uploading&&(req.method!=="POST"||path!=="/import"))return reply(404,{error:"Not found"});
