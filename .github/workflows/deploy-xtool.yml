@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/deploy-xtool.yml'
+      - 'cloudflare/import.mjs'
+      - 'cloudflare/import.wrangler.toml'
 permissions:
   contents: read
 concurrency:
@@ -30,3 +32,16 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           npx --yes wrangler@4 deploy --config import.wrangler.toml
+      - name: Verify live health and authentication
+        env:
+          XTOOL_API_TOKEN: ${{ secrets.XTOOL_API_TOKEN }}
+        run: |
+          url=https://xtool-import.earth2city.workers.dev/health
+          curl --fail --silent --show-error --retry 4 --retry-all-errors "$url" | jq -e '.status == "reachable"'
+          if [ -z "$XTOOL_API_TOKEN" ]; then
+            echo "::warning::XTOOL_API_TOKEN repository secret missing; authenticated storage probe not run"
+            exit 0
+          fi
+          code=$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X POST "$url")
+          test "$code" = 401
+          curl --fail --silent --show-error -X POST -H "Authorization: Bearer $XTOOL_API_TOKEN" "$url" | jq -e '.authentication == "passed" and .storage == "passed"'
