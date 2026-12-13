@@ -1,0 +1,33 @@
+export default {async fetch(req,env){
+ const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":"https://bcruz31.github.io","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS"};
+ const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{...headers,"Content-Type":"application/json"}});
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+ if(req.method!=="POST"||new URL(req.url).pathname!=="/import")return reply(404,{error:"Not found"});
+ if(!env.XTOOL_API_TOKEN||env.XTOOL_API_TOKEN.length<32||!env.ARTIFACTS)return reply(503,{error:"Not configured"});
+ const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
+ const a=await hash(req.headers.get("Authorization")||""),b=await hash("Bearer "+env.XTOOL_API_TOKEN);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply(401,{error:"Unauthorized"});
+ try{
+ const reader=req.body?.getReader();if(!reader)return reply(400,{error:"Missing body"});
+ let chunks=[],size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8192){await reader.cancel();return reply(413,{error:"Request too large"});}chunks.push(value);}
+ const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
+ const {url}=JSON.parse(new TextDecoder().decode(bytes));
+ const allowed=new Set(["api.codemagic.io",...(env.ARTIFACT_HOSTS||"").split(",").map(s=>s.trim()).filter(Boolean)]);
+ let u=new URL(url),res;
+ for(let i=0;i<4;i++){
+ if(u.protocol!=="https:"||u.username||u.password||u.port||!allowed.has(u.hostname))return reply(400,{error:"Artifact host not approved"});
+ res=await fetch(u,{redirect:"manual"});
+ if(res.status>=300&&res.status<400){const loc=res.headers.get("Location");await res.body?.cancel();u=new URL(loc,u);continue;}break;
+ }
+ if(!res?.ok||!res.body)return reply(502,{error:"Artifact unavailable"});
+ const max=512*1024*1024;const length=Number(res.headers.get("Content-Length"));if(length>max){await res.body.cancel();return reply(413,{error:"Artifact too large"});}
+ const stream=res.body.getReader();let total=0,prefix=[];
+ while(prefix.length<4){const {done,value}=await stream.read();if(done)return reply(422,{error:"Invalid archive"});prefix.push(...value.subarray(0,4-prefix.length));if(prefix.length>=4){if(prefix.join(",")!=="80,75,3,4"){await stream.cancel();return reply(422,{error:"Not a ZIP archive"});}const key="imports/"+crypto.randomUUID()+".ipa";
+ // Preserve all bytes by reconstructing the first four bytes and remaining current chunk.
+ const consumed=4-(total);const head=new Uint8Array(4+value.length-consumed);head.set(prefix);head.set(value.subarray(consumed),4);
+ total=head.length;
+ const body=new ReadableStream({start(c){c.enqueue(head)},async pull(c){const n=await stream.read();if(n.done){c.close();return;}total+=n.value.length;if(total>max){await stream.cancel();c.error(new Error("Limit"));return;}c.enqueue(n.value)},cancel(){return stream.cancel()}});
+ await env.ARTIFACTS.put(key,body,{httpMetadata:{contentType:"application/octet-stream"}});
+ return reply(201,{key,bytes:total,status:"Imported; IPA structure and signing not verified"});
+ }total+=value.length;}
+ }catch{return reply(502,{error:"Import failed"});}
+}};
