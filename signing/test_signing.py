@@ -65,7 +65,7 @@ print('XTOOL_WEB {"event":"signed"}',flush=True)
 """)
         mock.chmod(0o700)
         events=[]
-        sign_session(mock,self.ipa,self.root/"signed.ipa",{"appleID":"fixture","password":"fixture","udid":"fixture","deviceName":"fixture"},events.append,lambda:"123456")
+        sign_session(mock,self.ipa,self.root/"signed.ipa",{"appleID":"fixture","password":"fixture","udid":"fixture","deviceName":"fixture"},events.append,lambda:"123456",vault=object())
         self.assertEqual(events,["two_factor_required","signed","packaging","packaged"])
 
 if __name__ == "__main__":
