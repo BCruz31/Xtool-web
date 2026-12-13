@@ -24,7 +24,7 @@ async function poll(){
 $("start").onsubmit=async e=>{
  e.preventDefault();if(!ready||busy)return;
  busy=true;key=null;$("download").disabled=$("downloadToken").disabled=$("install").disabled=true;$("fields").disabled=true;$("progress").value=0;
- const data={key:$("key").value,appleID:$("appleID").value,password:$("password").value,udid:$("udid").value,deviceName:$("deviceName").value,consent:$("consent").checked};
+ const data={key:$("key").value,appleID:$("appleID").value,password:$("password").value,udid:$("udid").value,deviceName:$("deviceName").value,teamID:$("teamID")?.value.trim()||null,consent:$("consent").checked};
  $("password").value=$("token").value="";
  try{const pending=request("start",data);data.password="";id=(await pending).id;$("cancel").disabled=false;await poll();}
  catch{$("status").textContent="Unable to start signing";busy=false;token=null;$("fields").disabled=true;ready=false;}
@@ -41,7 +41,7 @@ if(gate)gate.onclick=async()=>{
  const result=await request("ready",{});
  if(result.authentication!=="passed"||result.storage!=="passed")throw Error();
  ready=true;$("fields").disabled=false;
- $("notice").textContent="Storage verified. Apple authentication uses XTool and its configured third-party Anisette provider.";
+ $("notice").textContent="Storage verified. Original XTool uses private Apple APIs and a third-party Anisette service to emulate a Mac. Your credentials pass through this signing backend. Consider using a secondary Apple ID.";
  }catch{token=null;$("notice").textContent="Readiness failed. Apple credentials remain disabled.";}
  finally{gate.disabled=false;}
 };
