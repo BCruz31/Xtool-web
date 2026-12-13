@@ -1,0 +1,29 @@
+// Short-lived, artifact-scoped download capability; no public bucket required.
+const enc=new TextEncoder();
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
+const valid=k=>/^signed\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.ipa$/i.test(k);
+async function mac(secret,key,expires){
+ const k=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ return hex(await crypto.subtle.sign("HMAC",k,enc.encode("download-v1:"+key+":"+expires)));
+}
+export async function issueDownload(req,env,reply){
+ const key=new URL(req.url).searchParams.get("key")||"";
+ if(!valid(key))return reply(400,{error:"Invalid artifact"});
+ if(!await env.ARTIFACTS.head(key))return reply(404,{error:"Artifact missing"});
+ const expires=Math.floor(Date.now()/1000)+600;
+ const u=new URL("/signing/file",req.url);
+ u.searchParams.set("key",key);u.searchParams.set("expires",String(expires));
+ u.searchParams.set("signature",await mac(env.XTOOL_API_TOKEN,key,expires));
+ return reply(200,{url:u.href,expires});
+}
+export async function serveDownload(req,env,reply){
+ if(!env.XTOOL_API_TOKEN||env.XTOOL_API_TOKEN.length<32||!env.ARTIFACTS)return reply(503,{error:"Not configured"});
+ const u=new URL(req.url),key=u.searchParams.get("key")||"",expires=Number(u.searchParams.get("expires")),sig=u.searchParams.get("signature")||"",now=Math.floor(Date.now()/1000);
+ if(!valid(key)||!Number.isSafeInteger(expires)||expires<=now||expires>now+600||!/^[0-9a-f]{64}$/.test(sig))return reply(403,{error:"Invalid or expired link"});
+ const expected=await mac(env.XTOOL_API_TOKEN,key,expires);let diff=0;
+ for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^sig.charCodeAt(i);
+ if(diff)return reply(403,{error:"Invalid or expired link"});
+ const obj=await env.ARTIFACTS.get(key);
+ if(!obj)return reply(404,{error:"Artifact missing"});
+ return new Response(obj.body,{headers:{"Content-Type":"application/octet-stream","Content-Length":String(obj.size),"Content-Disposition":"attachment; filename=XTool-signed.ipa","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"}});
+}
