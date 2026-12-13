@@ -18,6 +18,12 @@ ORIGIN = "https://bcruz31.github.io"
 ROUTES = {"/signing/" + x for x in ("start", "status", "2fa", "cancel", "ready", "preview")}
 
 def storage_probe():
+    checks = dict(r2_write='not_run', worker_retrieval='not_run', r2_delete='not_run', vault_configuration='failed')
+    try:
+        if len(base64.b64decode(os.environ.get('SIGNING_VAULT_KEY',''), validate=True)) == 32:
+            checks['vault_configuration'] = 'passed'
+    except (ValueError, TypeError):
+        pass
     import boto3
     from botocore.config import Config
     client = boto3.client("s3", endpoint_url="https://3f06e212924ca5f493f4929284435c2c.r2.cloudflarestorage.com",
@@ -26,14 +32,26 @@ def storage_probe():
     key = "imports/" + str(uuid.uuid4()) + ".ipa"
     value = os.urandom(32)
     try:
+        checks["r2_write"] = "failed"
         client.put_object(Bucket="xtool112", Key=key, Body=value)
+        checks["r2_write"] = "passed"
+        checks["worker_retrieval"] = "failed"
         with tempfile.TemporaryDirectory() as d:
             target = Path(d)/"probe"
             download_artifact(key,target)
             if target.read_bytes() != value:
                 raise RuntimeError("Storage mismatch")
+            checks["worker_retrieval"] = "passed"
+    except Exception:
+        pass
     finally:
-        client.delete_object(Bucket="xtool112", Key=key)
+        checks["r2_delete"] = "failed"
+        try:
+            client.delete_object(Bucket="xtool112", Key=key)
+            checks["r2_delete"] = "passed"
+        except Exception:
+            pass
+    return checks
 
 def make_handler(service, token, probe=storage_probe):
     class RenderHandler(handler(service, token)):
@@ -90,8 +108,12 @@ def make_handler(service, token, probe=storage_probe):
                 if not hmac.compare_digest(self.headers.get("Authorization","").encode(), ("Bearer "+token).encode()):
                     return self.reply(401, {"error":"Unauthorized"})
                 try:
-                    probe()
-                    return self.reply(200, {"authentication":"passed","storage":"passed"})
+                    checks = probe()
+                    if checks is None:
+                        return self.reply(200, {"authentication":"passed","storage":"passed"})
+                    storage_ok = all(checks[k] == "passed" for k in ("r2_write","worker_retrieval","r2_delete"))
+                    ok = storage_ok and checks["vault_configuration"] == "passed"
+                    return self.reply(200 if ok else 503, {"authentication":"passed","storage":"passed" if storage_ok else "failed","checks":checks})
                 except Exception:
                     return self.reply(503, {"authentication":"passed","storage":"failed"})
             super().do_POST()
