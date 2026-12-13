@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - run: python3 -m pip install cryptography --break-system-packages
       - run: python3 -m unittest discover -s signing -v
       - run: docker build -t xtool-signing .
       - run: |
