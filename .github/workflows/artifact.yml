@@ -1,0 +1,15 @@
+name: Codemagic artifact tests
+on:
+  push:
+    branches: [main]
+    paths: ['cloudflare/**','.github/workflows/artifact.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test cloudflare/studio.test.mjs
