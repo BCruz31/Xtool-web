@@ -1,9 +1,25 @@
 """Signed artifact return via private R2 S3 multipart transfer."""
 import os
+import zipfile
+import plistlib
+import re
 import uuid
 from pathlib import Path
 
 MAX_BYTES = 512 * 1024**2
+
+def bundle_metadata(source):
+    with zipfile.ZipFile(source) as archive:
+        entries = [n for n in archive.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n)]
+        if len(entries) != 1 or archive.getinfo(entries[0]).file_size > 1024*1024:
+            raise ValueError("Invalid bundle metadata")
+        info = plistlib.loads(archive.read(entries[0]))
+        bundle, version = info.get("CFBundleIdentifier"), info.get("CFBundleVersion")
+        if not isinstance(bundle,str) or not re.fullmatch(r"[A-Za-z0-9.-]{1,255}",bundle):
+            raise ValueError("Invalid bundle identifier")
+        if not isinstance(version,str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}",version):
+            raise ValueError("Invalid bundle version")
+        return {"bundle":bundle,"version":version}
 
 def return_signed_ipa(source, client=None):
     source = Path(source)
@@ -22,7 +38,7 @@ def return_signed_ipa(source, client=None):
     key = "signed/" + str(uuid.uuid4()) + ".ipa"
     try:
         client.upload_file(str(source), bucket, key,
-            ExtraArgs={"ContentType":"application/octet-stream"})
+            ExtraArgs={"ContentType":"application/octet-stream","Metadata":bundle_metadata(source)})
         if client.head_object(Bucket=bucket, Key=key)["ContentLength"] != size:
             raise RuntimeError("Signed artifact size mismatch")
         return key
