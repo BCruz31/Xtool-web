@@ -1,8 +1,10 @@
 """Encrypted identity records; callers must authenticate and isolate account/team scope."""
+
 import hashlib
 import hmac
 import os
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 
 class IdentityVault:
     def __init__(self, client, key, bucket="xtool112"):
@@ -14,7 +16,12 @@ class IdentityVault:
     def location(self, identity):
         if not isinstance(identity, str) or not 0 < len(identity.encode()) <= 1024:
             raise ValueError("Invalid identity")
-        return "identities/v1/" + hmac.new(self.key, b"identity:" + identity.encode(), hashlib.sha256).hexdigest()
+        return (
+            "identities/v1/"
+            + hmac.new(
+                self.key, b"identity:" + identity.encode(), hashlib.sha256
+            ).hexdigest()
+        )
 
     def save(self, identity, data):
         if not isinstance(data, bytes) or not 0 < len(data) <= 65536:
@@ -22,8 +29,12 @@ class IdentityVault:
         path = self.location(identity)
         nonce = os.urandom(12)
         encrypted = b"XV1" + nonce + self.cipher.encrypt(nonce, data, path.encode())
-        self.client.put_object(Bucket=self.bucket, Key=path, Body=encrypted,
-                               ContentType="application/octet-stream")
+        self.client.put_object(
+            Bucket=self.bucket,
+            Key=path,
+            Body=encrypted,
+            ContentType="application/octet-stream",
+        )
 
     def load(self, identity):
         path = self.location(identity)
@@ -39,3 +50,18 @@ class IdentityVault:
         if not 31 <= len(data) <= 65567 or data[:3] != b"XV1":
             raise ValueError("Invalid encrypted record")
         return self.cipher.decrypt(data[3:15], data[15:], path.encode())
+
+
+def configured_key():
+    """Accept equivalent representations of the same AES-256 key, never derive a replacement."""
+    import base64
+    import re
+
+    value = os.environ.get("SIGNING_VAULT_KEY", "").strip()
+    if value[:1] in ("'", '"') and value[-1:] == value[:1]:
+        value = value[1:-1].strip()
+    if re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        return bytes.fromhex(value)
+    if re.fullmatch(r"[A-Za-z0-9+/_-]{43}=?", value):
+        return base64.b64decode(value.rstrip("=") + "=", altchars=b"-_", validate=True)
+    raise ValueError("Expected encoded AES-256 key")

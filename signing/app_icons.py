@@ -7,6 +7,10 @@ def inspect_app(app):
     if (app / "Info.plist").stat().st_size > 1024**2:
         raise ValueError("Oversized bundle metadata")
     info = plistlib.loads((app / "Info.plist").read_bytes())
+    return describe(info, app)
+
+
+def icon_names(info):
     names = []
     for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
         primary = info.get(key, {}).get("CFBundlePrimaryIcon", {})
@@ -19,6 +23,11 @@ def inspect_app(app):
     names = [
         n.removesuffix(".png") for n in names if isinstance(n, str) and "/" not in n
     ]
+    return [n for n in names if n and len(n) <= 255][:64]
+
+
+def describe(info, app):
+    names = icon_names(info)
     resources = {}
     for path in app.iterdir():
         if path.is_file() and (

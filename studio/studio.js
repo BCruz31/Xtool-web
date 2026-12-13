@@ -17,6 +17,7 @@ let ready = false,
   key = null,
   id = null;
 function gate() {
+  $("device").disabled = busy;
   $("fields").disabled = !ready || busy || !key;
   $("cancel").disabled = !busy || !id;
 }
@@ -45,6 +46,16 @@ async function request(action, data = {}, headers = {}, signal) {
     const failed = Object.entries(result.checks || {})
       .filter(([, v]) => v !== "passed")
       .map(([k]) => k.replaceAll("_", " "));
+    if (failed.includes("vault configuration"))
+      throw Error(
+        "The server couldn’t read its encryption key. Your saved IPA is still available. This needs a server fix",
+      );
+    if (failed.some((k) => k.startsWith("vault ")))
+      throw Error(
+        "The server couldn’t verify encrypted identity storage (" +
+          failed.join(", ") +
+          "). Your saved IPA is unaffected",
+      );
     throw Error(
       failed.length
         ? "Checks failed for " + failed.join(", ")
@@ -63,7 +74,10 @@ $("logout").onclick = async () => {
     $("notice").textContent = "Unable to sign out. Try again.";
   }
 };
+$("retry").onclick = check;
 async function check() {
+  $("retry").hidden = true;
+  $("notice").textContent = "Checking private storage and identity encryption…";
   try {
     const result = await request("ready");
     if (
@@ -75,8 +89,8 @@ async function check() {
     $("notice").textContent = "Private storage and identity vault verified.";
     gate();
   } catch (e) {
-    $("notice").textContent =
-      e.message + ". Signing disabled. Reload to retry.";
+    $("notice").textContent = e.message + ". Signing is paused.";
+    $("retry").hidden = false;
   }
 }
 async function card(item, select = false) {
@@ -89,34 +103,35 @@ async function card(item, select = false) {
   b.disabled = true;
   b.textContent = "Inspecting… " + details;
   $("apps").append(b);
+  let m;
   try {
-    const m = await request("preview", { key: item.key });
-    const title = [m.name, m.version, m.bundle].filter(Boolean).join(" · ");
-    b.textContent = title + " — " + details;
-    if (m.icon?.startsWith("data:image/png;base64,")) {
-      const img = document.createElement("img");
-      img.width = img.height = 54;
-      img.alt = "Original app icon";
-      img.src = m.icon;
-      b.prepend(img);
-    } else b.append(" · No standalone icon preview");
-    b.disabled = false;
-    b.onclick = () => {
-      if (busy) return;
-      for (const app of $("apps").children)
-        app.setAttribute("aria-pressed", String(app === b));
-      key = item.key;
-      $("selection").textContent = title;
-      $("delivery").hidden = true;
-      $("links").disabled = true;
-      $("status").textContent = "";
-      $("progress").value = 0;
-      gate();
-    };
-    if (select) b.click();
+    m = await request("preview", { key: item.key });
   } catch {
-    b.textContent = "Preview unavailable · " + details;
+    m = { name: "Saved IPA (preview unavailable)" };
   }
+  const title = [m.name, m.version, m.bundle].filter(Boolean).join(" · ");
+  b.textContent = title + " — " + details;
+  if (m.icon?.startsWith("data:image/png;base64,")) {
+    const img = document.createElement("img");
+    img.width = img.height = 54;
+    img.alt = "Original app icon";
+    img.src = m.icon;
+    b.prepend(img);
+  } else b.append(" · No standalone icon preview");
+  b.disabled = false;
+  b.onclick = () => {
+    if (busy) return;
+    for (const app of $("apps").children)
+      app.setAttribute("aria-pressed", String(app === b));
+    key = item.key;
+    $("selection").textContent = title;
+    $("delivery").hidden = true;
+    $("links").disabled = true;
+    $("status").textContent = "";
+    $("progress").value = 0;
+    gate();
+  };
+  if (select) b.click();
 }
 async function recover() {
   let cursor = null,
@@ -236,7 +251,7 @@ async function poll() {
 }
 $("start").onsubmit = async (e) => {
   e.preventDefault();
-  if (!ready || !key || busy) return;
+  if (!ready || !key || busy || $("photo").disabled) return;
   busy = true;
   id = null;
   gate();
@@ -248,7 +263,7 @@ $("start").onsubmit = async (e) => {
     appleID: $("appleID").value.trim(),
     password: $("password").value,
     udid: $("udid").value.trim(),
-    deviceName: $("deviceName").value,
+    deviceName: $("deviceName").value.trim() || "iPhone",
     consent: $("consent").checked,
   };
   $("password").value = "";
@@ -307,3 +322,96 @@ $("links").onclick = async () => {
   }
 };
 check().then(recover);
+
+$("scan").onclick = () => $("photo").click();
+function fillDevice(text) {
+  const normalized = text.replace(/[–—‑−]/g, "-").replace(/ *- */g, "-");
+  const ids = [
+    ...new Set(
+      (
+        normalized.match(/\b(?:[\da-f]{8}-[\da-f]{16}|[\da-f]{40})\b/gi) || []
+      ).map((v) => v.toLowerCase()),
+    ),
+  ];
+  if (ids.length !== 1)
+    throw Error(
+      "Copy just one full UDID, or crop the photo to the UDID line and try again.",
+    );
+  $("udid").value = ids[0].length === 25 ? ids[0].toUpperCase() : ids[0];
+  const name = text.match(/^\s*Device name[ \t]*:[ \t]*([^\r\n]{1,60})$/im);
+  if (name && $("deviceName").value === "iPhone")
+    $("deviceName").value = name[1].trim();
+  $("scanStatus").textContent =
+    "Found a UDID. Check every character against your device before signing.";
+}
+$("paste").onclick = async () => {
+  try {
+    fillDevice(await navigator.clipboard.readText());
+  } catch (e) {
+    $("scanStatus").textContent =
+      e.name === "Error" ? e.message : "Tap the UDID field and choose Paste.";
+  }
+};
+$("udid").oninput = () => {
+  $("scanStatus").textContent = "";
+};
+let loading;
+function loadReader() {
+  if (!loading)
+    loading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/ocr/tesseract.min.js";
+      script.onload = resolve;
+      script.onerror = () => {
+        loading = null;
+        reject(Error());
+      };
+      document.head.append(script);
+    });
+  return loading;
+}
+$("photo").onchange = async () => {
+  const file = $("photo").files[0];
+  if (!file) return;
+  $("photo").value = "";
+  if (
+    file.size > 12 * 1024 ** 2 ||
+    !["image/png", "image/jpeg", "image/webp"].includes(file.type)
+  ) {
+    $("scanStatus").textContent =
+      "Choose a cropped PNG, JPEG or WebP under 12 MB.";
+    return;
+  }
+  $("scanStatus").textContent =
+    "Reading on this device… First use downloads the text reader.";
+  $("photo").disabled = $("paste").disabled = true;
+  let worker;
+  try {
+    await loadReader();
+    worker = await Tesseract.createWorker("eng", 1, {
+      workerPath: "/ocr/worker.min.js",
+      workerBlobURL: false,
+      corePath: "/ocr/tesseract-core-lstm.wasm.js",
+      langPath: "/ocr",
+      cacheMethod: "none",
+      errorHandler: () => {},
+    });
+    await worker.setParameters({ tessedit_pageseg_mode: "6" });
+    const result = await worker.recognize(file);
+    try {
+      fillDevice(result.data.text);
+    } catch {
+      await worker.setParameters({
+        tessedit_char_whitelist: "0123456789abcdefABCDEF-: ",
+      });
+      const retry = await worker.recognize(file);
+      fillDevice(retry.data.text);
+    }
+  } catch {
+    $("scanStatus").textContent =
+      "Couldn’t read a unique UDID. Crop to one clear line or use Live Text in Photos and paste it.";
+  } finally {
+    if (worker) worker.terminate();
+    $("photo").disabled = $("paste").disabled = false;
+  }
+};

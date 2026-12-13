@@ -120,3 +120,45 @@ p {
 [hidden] {
   display: none !important;
 }
+.tools {
+  display: flex;
+  gap: 8px;
+}
+.tools button,
+#retry {
+  color: #2048a0;
+  background: #e8efff;
+  font-size: 16px;
+}
+.hint,
+details {
+  font-size: 16px;
+}
+details {
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  color: #2048a0;
+  font-weight: 600;
+  padding: 10px 0;
+}
+ol {
+  padding-left: 22px;
+}
+li {
+  margin-bottom: 10px;
+}
+#scanStatus:not(:empty),
+#notice {
+  padding: 12px;
+  background: #fff6dc;
+  color: #554313;
+  border-radius: 12px;
+}
+#notice:has(+ #retry[hidden]) {
+  background: transparent;
+  padding: 0;
+  color: #465771;
+}

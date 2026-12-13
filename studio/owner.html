@@ -14,6 +14,7 @@
     <p id="notice" role="status">
       Checking storage and signing identity vault…
     </p>
+    <button id="retry" hidden>Retry checks</button>
     <section>
       <h2>1 · Choose an app</h2>
       <p id="inventory" role="status">Looking for saved apps…</p>
@@ -32,19 +33,79 @@
       <p id="selection">Select an app above.</p>
       <p>
         Original XTool uses private Apple APIs and a third-party Anisette
-        service (mac-ani.jkcoxson.com) to emulate a Mac. This server processes your Apple password and
-        verification code in memory. Your signing identity is stored encrypted.
-        Consider a secondary Apple Account.
+        service (mac-ani.jkcoxson.com) to emulate a Mac. This server processes
+        your Apple password and verification code in memory. Your signing
+        identity is stored encrypted. Consider a secondary Apple Account.
       </p>
+      <details>
+        <summary>How do I find my iPhone UDID?</summary>
+        <p>
+          The UDID identifies the phone Apple will register. Safari can’t detect
+          it automatically. Settings → General → About shows a serial number,
+          which won’t work here.
+        </p>
+        <ol>
+          <li>
+            Connect the iPhone to a Mac or Windows PC with a cable. Unlock it
+            and tap Trust if prompted.
+          </li>
+          <li>
+            On Mac, select your iPhone in Finder and click the device details
+            below its name until UDID appears. On Windows, open Apple Devices,
+            select your phone and click its serial number to reveal the UDID.
+          </li>
+          <li>
+            Copy the UDID or photograph just that line. If it’s already in
+            Photos, use Live Text to copy it, then tap Paste UDID below.
+          </li>
+        </ol>
+        <p>
+          Use the email for your Apple Account and type the password yourself.
+          The device name is just a label. You can leave it as iPhone.
+        </p>
+      </details>
       <form id="start" autocomplete="off">
+        <fieldset id="device">
+          <label
+            >iPhone UDID<input
+              required
+              id="udid"
+              pattern="(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40})"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="Paste or scan below"
+          /></label>
+          <div class="tools">
+            <button type="button" id="paste">Paste UDID</button>
+            <button type="button" id="scan">Scan photo</button>
+          </div>
+          <input
+            hidden
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            id="photo"
+          />
+          <p class="hint">
+            Choose a cropped photo of the UDID. The image stays on your device.
+            Never include passwords or verification codes.
+          </p>
+          <p id="scanStatus" role="status"></p>
+          <details>
+            <summary>Device name (optional)</summary>
+            <label
+              >Device name<input id="deviceName" value="iPhone" maxlength="60"
+            /></label>
+          </details>
+        </fieldset>
         <fieldset id="fields" disabled>
           <label
             >Apple Account<input
               required
               id="appleID"
               type="email"
+              placeholder="Apple Account email"
               autocapitalize="none"
-              autocomplete="off"
+              autocomplete="username"
           /></label>
           <label
             >Password<input
@@ -52,17 +113,6 @@
               id="password"
               type="password"
               autocomplete="off"
-          /></label>
-          <label
-            >iPhone UDID<input
-              required
-              id="udid"
-              pattern="[0-9a-fA-F\-]{24,40}"
-              autocapitalize="none"
-              spellcheck="false"
-          /></label>
-          <label
-            >Device name<input required id="deviceName" value="iPhone"
           /></label>
           <label
             ><input required type="checkbox" id="consent" /> Allow device

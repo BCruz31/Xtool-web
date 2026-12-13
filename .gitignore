@@ -1,3 +1,6 @@
 __pycache__/
 node_modules/
 test-results/
+
+ocr/public/
+studio/ocr/

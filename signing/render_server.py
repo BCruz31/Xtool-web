@@ -3,9 +3,7 @@
 import re
 import os
 import json
-import base64
-from app_icons import inspect_app
-from ipa_archive import extract_ipa
+from preview import preview
 import hmac
 import tempfile
 import uuid
@@ -21,8 +19,7 @@ import secrets
 from http.cookies import SimpleCookie
 from urllib.parse import urlsplit, parse_qs
 import owner_auth as auth
-from identity_vault import IdentityVault
-from app_icons import original_png
+from identity_vault import IdentityVault, configured_key
 from artifacts import inventory, upload, delivery, PART
 
 STUDIO = Path(__file__).resolve().parent / "studio"
@@ -74,34 +71,23 @@ def storage_probe():
         except Exception:
             pass
     try:
-        vault = IdentityVault(
-            client, base64.b64decode(os.environ["SIGNING_VAULT_KEY"], validate=True)
-        )
+        vault = IdentityVault(client, configured_key())
+        checks["vault_configuration"] = "passed"
         identity = "probe:" + secrets.token_hex(32)
+        checks["vault_write"] = "failed"
         vault.save(identity, value)
+        checks["vault_write"] = "passed"
         try:
-            verified = vault.load(identity) == value
+            checks["vault_read"] = "failed"
+            if vault.load(identity) == value:
+                checks["vault_read"] = "passed"
         finally:
+            checks["vault_cleanup"] = "failed"
             client.delete_object(Bucket=vault.bucket, Key=vault.location(identity))
-        if verified:
-            checks["vault_configuration"] = "passed"
+            checks["vault_cleanup"] = "passed"
     except Exception:
         pass
     return checks
-
-
-def preview(key):
-    with tempfile.TemporaryDirectory() as d:
-        source = Path(d) / "input.ipa"
-        download_artifact(key, source)
-        app = extract_ipa(source, Path(d) / "archive")
-        meta = inspect_app(app)
-        data = original_png(app, meta)
-        meta.pop("resources")
-        meta["icon"] = (
-            "data:image/png;base64," + base64.b64encode(data).decode() if data else None
-        )
-        return meta
 
 
 def make_handler(service, token, probe=storage_probe):
@@ -125,7 +111,7 @@ def make_handler(service, token, probe=storage_probe):
 
         def end_headers(self):
             for key, value in {
-                "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
                 "X-Content-Type-Options": "nosniff",
                 "X-Frame-Options": "DENY",
                 "Strict-Transport-Security": "max-age=31536000",
@@ -255,6 +241,20 @@ def make_handler(service, token, probe=storage_probe):
                 )
             if path == "/studio.css":
                 return self.send_bytes("text/css", (STUDIO / "studio.css").read_bytes())
+            if path in (
+                "/ocr/tesseract.min.js",
+                "/ocr/worker.min.js",
+                "/ocr/tesseract-core-lstm.wasm.js",
+                "/ocr/eng.traineddata.gz",
+            ) and sessions.valid(login):
+                return self.send_bytes(
+                    (
+                        "text/javascript"
+                        if path.endswith(".js")
+                        else "application/octet-stream"
+                    ),
+                    (STUDIO / path[1:]).read_bytes(),
+                )
             if path == "/studio.js" and sessions.valid(login):
                 return self.send_bytes(
                     "text/javascript", (STUDIO / "studio.js").read_bytes()
@@ -328,7 +328,7 @@ def make_handler(service, token, probe=storage_probe):
                 if action == "inventory":
                     return self.reply(200, inventory(r2_client(), data.get("cursor")))
                 if action == "preview":
-                    return self.reply(200, preview(data["key"]))
+                    return self.reply(200, preview(r2_client(), data["key"]))
                 if action == "links":
                     job = service.action("status", data)
                     if not job["done"] or job["stage"] != "complete":

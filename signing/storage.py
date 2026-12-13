@@ -16,9 +16,12 @@ def r2_client():
         region_name="auto", config=Config(signature_version="s3v4",
             connect_timeout=5, read_timeout=30, retries={"max_attempts":1}))
 
-def download_artifact(key, destination, client=None):
+def validate_key(key):
     if not re.fullmatch(r"imports/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.ipa", key):
         raise ValueError("Invalid artifact key")
+
+def download_artifact(key, destination, client=None):
+    validate_key(key)
     client = client if client is not None else r2_client()
     destination = Path(destination)
     created = False

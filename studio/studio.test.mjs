@@ -50,3 +50,12 @@ test("completed signing enables authenticated delivery", () => {
   assert.equal(elements.get("cancel").disabled, true);
   assert.equal(elements.get("progress").value, 9);
 });
+test("device helper accepts one UDID and ignores credentials", () => {
+  const { context, elements } = setup();
+  const example = "00008110-123456789ABCDEF0";
+  context.fillDevice("UDID: " + example + "\nPassword: fixture");
+  assert.equal(elements.get("udid").value, example);
+  assert.equal(elements.get("password"), undefined);
+  assert.throws(() => context.fillDevice("serial: 12345678"));
+  assert.throws(() => context.fillDevice(example + " " + "a".repeat(40)));
+});

@@ -1,7 +1,7 @@
 """Single-job signing session, intended for a trusted local parent process."""
 import json
 import base64
-from identity_vault import IdentityVault
+from identity_vault import IdentityVault, configured_key
 import os
 import signal
 import threading
@@ -15,12 +15,8 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
     # The caller must authenticate the user, obtain device-registration consent,
     # enforce a deadline, and provide trusted local paths.
     if vault is None:
-        import boto3
-        from botocore.config import Config
-        vault = IdentityVault(boto3.client("s3", endpoint_url="https://3f06e212924ca5f493f4929284435c2c.r2.cloudflarestorage.com",
-        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"], aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-        region_name="auto", config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=10, retries={"max_attempts":1})),
-        base64.b64decode(os.environ["SIGNING_VAULT_KEY"], validate=True))
+        from storage import r2_client
+        vault = IdentityVault(r2_client(), configured_key())
     account = credentials["appleID"].strip().casefold()
     output = Path(output).resolve()
     if output.exists():

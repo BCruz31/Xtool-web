@@ -1,3 +1,7 @@
+FROM node:22-alpine AS ocr
+WORKDIR /ocr
+COPY ocr/package*.json ocr/build.sh ./
+RUN npm ci --ignore-scripts --no-audit --no-fund && sh build.sh
 FROM swift:6.4.2-jammy AS build
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates build-essential autoconf automake libtool-bin pkg-config libssl-dev libxml2-dev libcurl4-openssl-dev liblzma-dev zlib1g-dev zip unzip && rm -rf /var/lib/apt/lists/*
 RUN set -eux; for pair in libplist:2.6.0 libimobiledevice-glue:1.3.1 libusbmuxd:2.1.0 libtatsu:1.0.4 libimobiledevice:master; do name=${pair%:*}; ref=${pair#*:}; git clone --depth 1 --branch "$ref" "https://github.com/libimobiledevice/$name.git" "/tmp/$name"; cd "/tmp/$name"; ./autogen.sh --prefix=/usr $(case "$name" in libplist|libimobiledevice) echo --without-cython;; esac); make -j2; make install; make install DESTDIR=/native; ldconfig; done
@@ -16,6 +20,7 @@ RUN ldconfig && /opt/xtool/bin/xtool --web-self-test | grep self_test_passed && 
 WORKDIR /app
 COPY signing/ /app/
 COPY studio/ /app/studio/
+COPY --from=ocr /ocr/public/ /app/studio/ocr/
 USER xtool
 ENV XTOOL_SIGNER_BINARY=/opt/xtool/bin/xtool PORT=10000 PYTHONDONTWRITEBYTECODE=1
 EXPOSE 10000
