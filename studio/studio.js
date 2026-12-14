@@ -46,10 +46,30 @@ async function request(action, data = {}, headers = {}, signal) {
     const failed = Object.entries(result.checks || {})
       .filter(([, v]) => v !== "passed")
       .map(([k]) => k.replaceAll("_", " "));
-    if (failed.includes("vault configuration"))
+    if (action === "preview") {
+      const reason = {
+        read: "Couldn’t download the saved IPA",
+        zip: "Saved file isn’t a readable ZIP archive",
+        layout: "Expected one app in the IPA’s Payload folder",
+        size: "App metadata exceeds the preview limit",
+        plist: "The app’s Info.plist is unreadable",
+        metadata: "Couldn’t read the app metadata",
+      }[result.preview_error];
+      throw Error(reason || "Preview request failed (" + res.status + ")");
+    }
+    if (failed.includes("vault configuration")) {
+      const reason = {
+        missing: "Render didn’t supply SIGNING_VAULT_KEY to this service",
+        empty: "SIGNING_VAULT_KEY is empty in Render",
+        unreadable: "Render couldn’t read the SIGNING_VAULT_KEY secret file",
+        short: "The configured SIGNING_VAULT_KEY is too short",
+        format: "Render supplied an unsupported SIGNING_VAULT_KEY format",
+      }[result.checks.vault_configuration];
       throw Error(
-        "The server couldn’t read its encryption key. Your saved IPA is still available. This needs a server fix",
+        (reason || "The server couldn’t initialize encryption") +
+          ". Your saved IPA is unaffected",
       );
+    }
     if (failed.some((k) => k.startsWith("vault ")))
       throw Error(
         "The server couldn’t verify encrypted identity storage (" +
@@ -106,8 +126,8 @@ async function card(item, select = false) {
   let m;
   try {
     m = await request("preview", { key: item.key });
-  } catch {
-    m = { name: "Saved IPA (preview unavailable)" };
+  } catch (error) {
+    m = { name: "Saved IPA · " + error.message, unavailable: true };
   }
   const title = [m.name, m.version, m.bundle].filter(Boolean).join(" · ");
   b.textContent = title + " — " + details;
@@ -117,7 +137,7 @@ async function card(item, select = false) {
     img.alt = "Original app icon";
     img.src = m.icon;
     b.prepend(img);
-  } else b.append(" · No standalone icon preview");
+  } else if (!m.unavailable) b.append(" · No standalone icon preview");
   b.disabled = false;
   b.onclick = () => {
     if (busy) return;

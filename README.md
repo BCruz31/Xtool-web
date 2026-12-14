@@ -18,3 +18,7 @@ node --test studio/studio.test.mjs
 npx playwright test studio/browser.spec.mjs --browser chromium --browser webkit
 docker build -t xtool-signing .
 ```
+
+### Vault configuration
+
+Keep the existing SIGNING_VAULT_KEY stable. Prefer 32 random bytes encoded as base64 or 64 hex characters. The service also accepts a dedicated Render secret file of the same name when the environment variable is absent, or a machine-generated 32-character ASCII secret. Supported longer random tokens (48, 64, 86, 88, 96, 128 or 256 characters) use HKDF-SHA256 with a fixed application context unless already recognized as encoded key material. Never use a password or reuse another service credential. Never change formats for a working deployment without verifying that the decoded key is identical.

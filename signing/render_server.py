@@ -3,7 +3,7 @@
 import re
 import os
 import json
-from preview import preview
+from preview import preview, PreviewError
 import hmac
 import tempfile
 import uuid
@@ -19,7 +19,7 @@ import secrets
 from http.cookies import SimpleCookie
 from urllib.parse import urlsplit, parse_qs
 import owner_auth as auth
-from identity_vault import IdentityVault, configured_key
+from identity_vault import IdentityVault, configured_key, VaultConfigurationError
 from artifacts import inventory, upload, delivery, PART
 
 STUDIO = Path(__file__).resolve().parent / "studio"
@@ -85,6 +85,8 @@ def storage_probe():
             checks["vault_cleanup"] = "failed"
             client.delete_object(Bucket=vault.bucket, Key=vault.location(identity))
             checks["vault_cleanup"] = "passed"
+    except VaultConfigurationError as exc:
+        checks["vault_configuration"] = str(exc)
     except Exception:
         pass
     return checks
@@ -197,7 +199,10 @@ def make_handler(service, token, probe=storage_probe):
         def do_GET(self):
             path = urlsplit(self.path).path
             if path == "/health":
-                return self.reply(200, {"ok": True})
+                return self.reply(
+                    200,
+                    {"ok": True, "revision": os.getenv("RENDER_GIT_COMMIT", "")[:12]},
+                )
             login = self.cookie(LOGIN)
             if path in ("/auth/github", "/auth/github/callback"):
                 if not self.allowed("oauth", 30):
@@ -328,7 +333,11 @@ def make_handler(service, token, probe=storage_probe):
                 if action == "inventory":
                     return self.reply(200, inventory(r2_client(), data.get("cursor")))
                 if action == "preview":
-                    return self.reply(200, preview(r2_client(), data["key"]))
+                    try:
+                        meta = preview(r2_client(), data["key"])
+                    except PreviewError as exc:
+                        return self.reply(422, {"preview_error": str(exc)})
+                    return self.reply(200, meta)
                 if action == "links":
                     job = service.action("status", data)
                     if not job["done"] or job["stage"] != "complete":

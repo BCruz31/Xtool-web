@@ -8,7 +8,7 @@ import re
 import tempfile
 import zipfile
 from pathlib import Path
-from storage import BUCKET, MAX_BYTES, validate_key
+from storage import BUCKET, MAX_BYTES, validate_key, download_artifact
 from app_icons import icon_names, describe, original_png
 
 
@@ -63,20 +63,61 @@ class RemoteZip(io.RawIOBase):
         return self.cache[pos - self.start : end - self.start]
 
 
+class PreviewError(ValueError):
+    """A bounded public error code without object paths or exception text."""
+
+
 def preview(client, key):
-    with zipfile.ZipFile(
-        RemoteZip(client, key)
-    ) as z, tempfile.TemporaryDirectory() as d:
+    validate_key(key)
+    try:
+        return inspect_zip(RemoteZip(client, key))
+    except PreviewError:
+        raise
+    except Exception:
+        # Some S3-compatible servers reject a conditional range or return
+        # incomplete ranges. Download once to a temporary file without unpacking.
+        pass
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            source = download_artifact(key, Path(tmp) / "input.ipa", client)
+        except Exception:
+            raise PreviewError("read") from None
+        try:
+            return inspect_zip(source)
+        except PreviewError:
+            raise
+        except zipfile.BadZipFile:
+            raise PreviewError("zip") from None
+        except Exception:
+            raise PreviewError("metadata") from None
+
+
+def inspect_zip(source):
+    with zipfile.ZipFile(source) as z, tempfile.TemporaryDirectory() as d:
         app = Path(d)
-        (entry,) = [
+        entries = [
             e
             for e in z.infolist()
             if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", e.filename)
         ]
+        if len(entries) != 1:
+            raise PreviewError("layout")
+        entry = entries[0]
         if max(entry.file_size, entry.compress_size) > 1024**2:
-            raise ValueError()
-        info = plistlib.loads(z.read(entry))
+            raise PreviewError("size")
+        raw = z.read(entry)
+        try:
+            info = plistlib.loads(raw)
+            if not isinstance(info, dict):
+                raise ValueError()
+        except Exception:
+            raise PreviewError("plist") from None
         meta = describe(info, app)
+        for field in ("name", "version", "bundle"):
+            if not isinstance(meta[field], (str, int, float)):
+                meta[field] = ""
+        if not meta["name"]:
+            meta["name"] = entry.filename.split("/")[1][:-4]
         meta.pop("resources")
         meta["icon"] = None
         try:

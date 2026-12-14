@@ -52,16 +52,64 @@ class IdentityVault:
         return self.cipher.decrypt(data[3:15], data[15:], path.encode())
 
 
+class VaultConfigurationError(ValueError):
+    """Safe diagnostic identifiers only."""
+
+
 def configured_key():
-    """Accept equivalent representations of the same AES-256 key, never derive a replacement."""
+    """Read only the dedicated Render secret. Never rotate or persist a new key."""
     import base64
     import re
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-    value = os.environ.get("SIGNING_VAULT_KEY", "").strip()
+    raw = os.environ.get("SIGNING_VAULT_KEY")
+    if raw is None:
+        try:
+            with open("/etc/secrets/SIGNING_VAULT_KEY", encoding="ascii") as f:
+                raw = f.read(4097)
+        except FileNotFoundError:
+            raise VaultConfigurationError("missing") from None
+        except (OSError, UnicodeError):
+            raise VaultConfigurationError("unreadable") from None
+    value = raw.strip().removeprefix("SIGNING_VAULT_KEY=").strip()
     if value[:1] in ("'", '"') and value[-1:] == value[:1]:
         value = value[1:-1].strip()
-    if re.fullmatch(r"[0-9a-fA-F]{64}", value):
-        return bytes.fromhex(value)
-    if re.fullmatch(r"[A-Za-z0-9+/_-]{43}=?", value):
-        return base64.b64decode(value.rstrip("=") + "=", altchars=b"-_", validate=True)
-    raise ValueError("Expected encoded AES-256 key")
+    if not value:
+        raise VaultConfigurationError("empty")
+    if len(value) > 4096:
+        raise VaultConfigurationError("format")
+
+    # Preserve every previously supported key byte-for-byte.
+    encoded = "".join(value.split())
+    if re.fullmatch(r"(?:hex:|0x)?[0-9a-fA-F]{64}", encoded):
+        return bytes.fromhex(encoded[-64:])
+    if re.fullmatch(r"(?:base64:)?[A-Za-z0-9+/_-]{43}=?", encoded):
+        return base64.b64decode(
+            encoded.removeprefix("base64:").rstrip("=") + "=",
+            altchars=b"-_",
+            validate=True,
+        )
+
+    # Render-generated random strings may be raw rather than encoded.
+    # Fail closed for placeholders, truncated keys and malformed encoded values.
+    if len(value) < 32:
+        raise VaultConfigurationError("short")
+    if (
+        not re.fullmatch(r"[A-Za-z0-9_+/-]{32,256}={0,2}", value)
+        or len(set(value)) < 12
+        or len(value) not in (32, 48, 64, 86, 88, 96, 128, 256)
+        or any(
+            t in value.lower()
+            for t in ("placeholder", "replace_me", "changeme", "your_key")
+        )
+    ):
+        raise VaultConfigurationError("format")
+    if len(value) == 32:
+        return value.encode("ascii")
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=b"xtool-web/identity-vault/v1",
+    ).derive(value.encode("ascii"))
