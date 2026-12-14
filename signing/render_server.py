@@ -3,6 +3,7 @@
 import re
 import os
 import json
+from device_profile import Profiles, response_fields
 from preview import preview, PreviewError
 import hmac
 import tempfile
@@ -94,6 +95,7 @@ def storage_probe():
 
 def make_handler(service, token, probe=storage_probe):
     sessions = auth.Sessions()
+    profiles = Profiles()
     lock = threading.Lock()
     limits = {}
     tickets = {}
@@ -204,6 +206,14 @@ def make_handler(service, token, probe=storage_probe):
                     {"ok": True, "revision": os.getenv("RENDER_GIT_COMMIT", "")[:12]},
                 )
             login = self.cookie(LOGIN)
+            if path == "/device/xtool.mobileconfig":
+                if not sessions.valid(login):
+                    return self.reply(401, {"error": "Sign in again"})
+                try:
+                    profile = profiles.download(login, auth.ORIGIN)
+                except (KeyError, ValueError):
+                    return self.reply(410, {"error": "Start detection again in Studio"})
+                return self.send_bytes("application/x-apple-aspen-config", profile)
             if path in ("/auth/github", "/auth/github/callback"):
                 if not self.allowed("oauth", 30):
                     return self.reply(429, {"error": "Try again in a minute"})
@@ -268,7 +278,31 @@ def make_handler(service, token, probe=storage_probe):
 
         def do_POST(self):
             path = self.path
-            if path not in ROUTES | UPLOAD | {"/logout"}:
+            if path == "/device/receive":
+                # Settings runs outside Safari and has no browser cookie.
+                if not self.allowed(path, 20):
+                    return self.reply(429, {"error": "Try again later"})
+                try:
+                    size = int(self.headers["Content-Length"])
+                    if not 0 < size <= 65536 or "Transfer-Encoding" in self.headers:
+                        raise ValueError()
+                    nonce, udid = response_fields(self.rfile.read(size))
+                    profiles.receive(nonce, udid, sessions.valid)
+                except Exception:
+                    return self.reply(
+                        400, {"error": "Invalid or expired device request"}
+                    )
+                self.send_response(301)
+                self.send_header("Location", auth.ORIGIN + "/#device-return")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            if path not in ROUTES | UPLOAD | {
+                "/logout",
+                "/device/begin",
+                "/device/result",
+                "/device/cancel",
+            }:
                 return self.reply(404, {"error": "Not found"})
             login = self.cookie(LOGIN)
             backend = (
@@ -289,11 +323,13 @@ def make_handler(service, token, probe=storage_probe):
                 ):
                     return self.reply(403, {"error": "Forbidden"})
             if path == "/logout":
+                profiles.clear(login)
                 sessions.logout(login)
                 return self.redirect("/", **{LOGIN: ""})
             if not self.allowed(
                 path,
                 {
+                    "/device/begin": 5,
                     "/signing/start": 5,
                     "/signing/ready": 6,
                     "/signing/2fa": 8,
@@ -317,6 +353,14 @@ def make_handler(service, token, probe=storage_probe):
                 data = json.loads(body)
                 if not isinstance(data, dict):
                     raise ValueError()
+                if path == "/device/begin":
+                    profiles.begin(login)
+                    return self.reply(200, {"state": "waiting"})
+                if path == "/device/result":
+                    return self.reply(200, profiles.take(login))
+                if path == "/device/cancel":
+                    profiles.clear(login)
+                    return self.reply(200, {"state": "canceled"})
                 if action == "ready":
                     checks = probe() or {}
                     storage = all(

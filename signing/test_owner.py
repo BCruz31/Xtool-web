@@ -95,6 +95,22 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(
             call("/signing/ready", session, True, **headers)[0].status, 200
         )
+        path = "/device/xtool.mobileconfig"
+        self.assertEqual(call(path)[0].status, 401)
+        self.assertEqual(call("/device/begin", session, True)[0].status, 403)
+        self.assertEqual(call("/device/begin", session, True, **headers)[0].status, 200)
+        r, mobileconfig = call(path, session)
+        self.assertEqual(
+            r.getheader("Content-Type"), "application/x-apple-aspen-config"
+        )
+        nonce = plistlib.loads(mobileconfig)["PayloadContent"]["Challenge"]
+        with patch("render_server.response_fields", return_value=(nonce, "a" * 40)):
+            self.assertEqual(call("/device/receive", post=True)[0].status, 301)
+            self.assertEqual(call("/device/receive", post=True)[0].status, 400)
+        self.assertEqual(
+            json.loads(call("/device/result", session, True, **headers)[1])["udid"],
+            "a" * 40,
+        )
         with patch("render_server.r2_client") as factory:
             client = factory.return_value
             client.head_object.return_value = {

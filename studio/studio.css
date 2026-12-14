@@ -162,3 +162,23 @@ li {
   padding: 0;
   color: #465771;
 }
+.detect {
+  background: #f0f5ff;
+  border-radius: 16px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.detect strong {
+  font-size: 18px;
+}
+.detect p,
+.detect ol {
+  font-size: 16px;
+}
+#cancelDevice {
+  background: white;
+  color: #2148a0;
+}
+#deviceStatus:not(:empty) {
+  font-weight: 600;
+}

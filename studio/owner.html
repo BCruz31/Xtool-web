@@ -37,8 +37,42 @@
         your Apple password and verification code in memory. Your signing
         identity is stored encrypted. Consider a secondary Apple Account.
       </p>
+      <div class="detect" id="detect">
+        <strong>Using only your iPhone?</strong>
+        <p>
+          Open this page in Safari. This optional, unsigned profile requests
+          only your UDID. After you approve it in Settings, iOS sends that
+          identifier to this XTool server. It stays in memory until retrieved or
+          for up to eight minutes. This does not register your device with Apple
+          yet.
+        </p>
+        <button id="beginDevice">Detect my UDID</button>
+        <div id="profileSteps" hidden>
+          <a href="/device/xtool.mobileconfig">Download UDID profile</a>
+          <ol>
+            <li>
+              Tap Allow, then open Settings → Profile Downloaded. You can also
+              look in General → VPN &amp; Device Management.
+            </li>
+            <li>
+              Check the profile is “XTool Web – UDID only” from
+              xtool-signing.onrender.com. It’s unsigned. Cancel if you see
+              device management, certificates, VPN settings or an unfamiliar
+              address.
+            </li>
+            <li>
+              If you agree, tap Install and follow iOS prompts. Enter your
+              passcode only in Settings. Return to this Safari tab within eight
+              minutes.
+            </li>
+          </ol>
+          <button id="getDevice">Check for my UDID</button>
+          <button id="cancelDevice">Cancel detection</button>
+        </div>
+        <p role="status" id="deviceStatus"></p>
+      </div>
       <details>
-        <summary>How do I find my iPhone UDID?</summary>
+        <summary>Other ways to find your UDID</summary>
         <p>
           The UDID identifies the phone Apple will register. Safari can’t detect
           it automatically. Settings → General → About shows a serial number,

@@ -18,6 +18,7 @@ let ready = false,
   id = null;
 function gate() {
   $("device").disabled = busy;
+  $("detect").hidden = busy;
   $("fields").disabled = !ready || busy || !key;
   $("cancel").disabled = !busy || !id;
 }
@@ -435,3 +436,71 @@ $("photo").onchange = async () => {
     $("photo").disabled = $("paste").disabled = false;
   }
 };
+
+let detecting = false;
+function deviceSteps(active, message) {
+  detecting = active;
+  $("beginDevice").hidden = active;
+  $("profileSteps").hidden = !active;
+  $("deviceStatus").textContent = message;
+}
+$("beginDevice").onclick = async () => {
+  if (busy) return;
+  $("beginDevice").disabled = true;
+  try {
+    await request("/device/begin");
+    deviceSteps(true, "Download the profile in Safari to continue.");
+  } catch {
+    deviceSteps(false, "Couldn’t start detection. Try again in a minute.");
+  } finally {
+    $("beginDevice").disabled = false;
+  }
+};
+async function receiveDevice() {
+  if (busy || $("getDevice").disabled) return;
+  $("getDevice").disabled = true;
+  try {
+    const result = await request("/device/result");
+    if (result.state === "received") {
+      fillDevice(result.udid);
+      deviceSteps(
+        false,
+        "UDID filled below. Review it before signing. Remove the XTool profile in Settings if it remains listed.",
+      );
+      $("udid").scrollIntoView({ block: "center" });
+    } else if (result.state === "waiting") {
+      deviceSteps(
+        true,
+        "Waiting for iOS. After approving the profile, tap Check for my UDID.",
+      );
+    } else
+      deviceSteps(
+        false,
+        "No pending result. Check the original Safari tab or start again.",
+      );
+  } catch {
+    deviceSteps(true, "Couldn’t check this request. Try again.");
+  } finally {
+    $("getDevice").disabled = false;
+  }
+}
+$("getDevice").onclick = receiveDevice;
+$("cancelDevice").onclick = async () => {
+  try {
+    await request("/device/cancel");
+    deviceSteps(
+      false,
+      "Detection canceled. Discard the downloaded profile in Settings.",
+    );
+  } catch {
+    $("deviceStatus").textContent =
+      "Couldn’t cancel. The request expires within eight minutes.";
+  }
+};
+document.onvisibilitychange = () => {
+  if (detecting && !document.hidden) receiveDevice();
+};
+if (typeof location !== "undefined" && location.hash === "#device-return") {
+  history.replaceState(null, "", "/");
+  receiveDevice();
+}
