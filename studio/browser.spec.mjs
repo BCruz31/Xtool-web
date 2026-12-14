@@ -24,7 +24,10 @@ test("owner flow on a phone", async ({ page }) => {
     expect(req.headers().authorization).toBeUndefined();
     const data = req.postDataJSON();
     const responses = {
-      begin: { state: "waiting" },
+      begin: {
+        state: "waiting",
+        profile: "/device/fixture/xtool.mobileconfig",
+      },
       result: { state: "received", udid: "00008110-123456789ABCDEF0" },
       ready: { storage: "passed", checks: { vault_configuration: "passed" } },
       inventory: data.cursor
@@ -52,7 +55,7 @@ test("owner flow on a phone", async ({ page }) => {
   await page.getByRole("button", { name: "Detect my UDID" }).click();
   await expect(
     page.getByRole("link", { name: "Download UDID profile" }),
-  ).toHaveAttribute("href", "/device/xtool.mobileconfig");
+  ).toHaveAttribute("href", "/device/fixture/xtool.mobileconfig");
   await page.getByRole("button", { name: "Check for my UDID" }).click();
   await expect(page.locator("#udid")).toHaveValue("00008110-123456789ABCDEF0");
   expect(calls).not.toContain("/signing/start");

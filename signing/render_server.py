@@ -143,8 +143,8 @@ def make_handler(service, token, probe=storage_probe):
                 )
             self.end_headers()
 
-        def send_bytes(self, mime, body):
-            self.send_response(200)
+        def send_bytes(self, mime, body, status=200):
+            self.send_response(status)
             self.send_header("Content-Type", mime)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
@@ -206,13 +206,20 @@ def make_handler(service, token, probe=storage_probe):
                     {"ok": True, "revision": os.getenv("RENDER_GIT_COMMIT", "")[:12]},
                 )
             login = self.cookie(LOGIN)
+            match = re.fullmatch(
+                r"/device/([A-Za-z0-9_-]{43})/xtool[.]mobileconfig", path
+            )
             if path == "/device/xtool.mobileconfig":
-                if not sessions.valid(login):
-                    return self.reply(401, {"error": "Sign in again"})
+                return self.redirect("/#device-return")
+            if match:
                 try:
-                    profile = profiles.download(login, auth.ORIGIN)
+                    profile = profiles.download(match[1], auth.ORIGIN, sessions.valid)
                 except (KeyError, ValueError):
-                    return self.reply(410, {"error": "Start detection again in Studio"})
+                    return self.send_bytes(
+                        "text/plain; charset=utf-8",
+                        b"Profile link expired. Return to the original XTool tab, cancel detection and tap Detect my UDID again.",
+                        410,
+                    )
                 return self.send_bytes("application/x-apple-aspen-config", profile)
             if path in ("/auth/github", "/auth/github/callback"):
                 if not self.allowed("oauth", 30):
@@ -354,8 +361,14 @@ def make_handler(service, token, probe=storage_probe):
                 if not isinstance(data, dict):
                     raise ValueError()
                 if path == "/device/begin":
-                    profiles.begin(login)
-                    return self.reply(200, {"state": "waiting"})
+                    ticket = profiles.begin(login)
+                    return self.reply(
+                        200,
+                        {
+                            "state": "waiting",
+                            "profile": f"/device/{ticket}/xtool.mobileconfig",
+                        },
+                    )
                 if path == "/device/result":
                     return self.reply(200, profiles.take(login))
                 if path == "/device/cancel":

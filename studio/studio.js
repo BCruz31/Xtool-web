@@ -448,8 +448,12 @@ $("beginDevice").onclick = async () => {
   if (busy) return;
   $("beginDevice").disabled = true;
   try {
-    await request("/device/begin");
-    deviceSteps(true, "Download the profile in Safari to continue.");
+    const { profile } = await request("/device/begin");
+    $("profileDownload").href = profile;
+    deviceSteps(
+      true,
+      "Download within two minutes. Keep this link private. Return to this tab after approval.",
+    );
   } catch {
     deviceSteps(false, "Couldn’t start detection. Try again in a minute.");
   } finally {

@@ -36,23 +36,36 @@ class Profiles:
     def __init__(self):
         self.lock = threading.Lock()
         self.pending = {}
+        self.downloads = {}
 
     def clear(self, login, challenge=None):
         with self.lock:
             entry = self.pending.get(login)
             if entry and (challenge is None or entry[0] == challenge):
                 del self.pending[login]
+                self.downloads.pop(login, None)
 
     def begin(self, login):
         nonce = secrets.token_urlsafe(32)
+        ticket = secrets.token_urlsafe(32)
         with self.lock:
+            self.downloads[login] = (ticket, time.monotonic() + 120)
             self.pending[login] = (nonce, time.monotonic() + TTL, None)
         timer = threading.Timer(TTL, self.clear, args=(login, nonce))
         timer.daemon = True
         timer.start()
+        return ticket
 
-    def download(self, login, origin):
+    def download(self, ticket, origin, valid):
+        # iOS may fetch the same URL again in a separate cookie jar.
         with self.lock:
+            for login, (key, deadline) in self.downloads.items():
+                if secrets.compare_digest(key, ticket):
+                    if deadline <= time.monotonic() or not valid(login):
+                        raise ValueError()
+                    break
+            else:
+                raise ValueError()
             nonce, expires, value = self.pending[login]
             if expires <= time.monotonic() or value is not None:
                 raise ValueError()
@@ -82,6 +95,7 @@ class Profiles:
                     and expires > time.monotonic()
                     and valid(login)
                 ):
+                    self.downloads.pop(login, None)
                     self.pending[login] = (key, expires, udid)
                     return
         raise ValueError()

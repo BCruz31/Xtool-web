@@ -1,3 +1,4 @@
+import time
 import base64
 import datetime
 import http.client
@@ -96,16 +97,26 @@ class OwnerTests(unittest.TestCase):
             call("/signing/ready", session, True, **headers)[0].status, 200
         )
         path = "/device/xtool.mobileconfig"
-        self.assertEqual(call(path)[0].status, 401)
+        self.assertEqual(call(path)[0].status, 303)
         self.assertEqual(call("/device/begin", session, True)[0].status, 403)
-        self.assertEqual(call("/device/begin", session, True, **headers)[0].status, 200)
-        r, mobileconfig = call(path, session)
+        path = json.loads(call("/device/begin", session, True, **headers)[1])["profile"]
+        self.assertEqual(
+            call(path.replace(path.split("/")[2], "a" * 43))[0].status, 410
+        )
+        with patch(
+            "device_profile.time.monotonic", return_value=time.monotonic() + 121
+        ):
+            self.assertEqual(call(path)[0].status, 410)
+        self.assertEqual(call(path, session)[0].status, 200)
+        r, mobileconfig = call(path)
+        self.assertEqual(r.status, 200)
         self.assertEqual(
             r.getheader("Content-Type"), "application/x-apple-aspen-config"
         )
         nonce = plistlib.loads(mobileconfig)["PayloadContent"]["Challenge"]
         with patch("render_server.response_fields", return_value=(nonce, "a" * 40)):
             self.assertEqual(call("/device/receive", post=True)[0].status, 301)
+            self.assertEqual(call(path)[0].status, 410)
             self.assertEqual(call("/device/receive", post=True)[0].status, 400)
         self.assertEqual(
             json.loads(call("/device/result", session, True, **headers)[1])["udid"],

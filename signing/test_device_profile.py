@@ -9,8 +9,8 @@ from device_profile import Profiles, response_fields
 class DeviceTests(unittest.TestCase):
     def test_exchange(self):
         profiles = Profiles()
-        profiles.begin("owner")
-        content = plistlib.loads(profiles.download("owner", "https://example.org"))
+        ticket = profiles.begin("owner")
+        content = plistlib.loads(profiles.download(ticket, "https://example.org", bool))
         self.assertEqual(content["PayloadType"], "Profile Service")
         payload = content["PayloadContent"]
         self.assertEqual(set(payload), {"Challenge", "DeviceAttributes", "URL"})
@@ -74,10 +74,12 @@ class DeviceTests(unittest.TestCase):
 
     def test_expiration_and_cancel(self):
         profiles = Profiles()
-        profiles.begin("owner")
+        ticket = profiles.begin("owner")
         self.assertEqual(profiles.take("owner"), {"state": "waiting"})
         with patch("device_profile.time.monotonic", return_value=10**12):
             self.assertEqual(profiles.take("owner"), {"state": "expired"})
+        with self.assertRaises(ValueError):
+            profiles.download(ticket, "https://example.org", lambda _: False)
         profiles.clear("owner")
-        with self.assertRaises(KeyError):
-            profiles.download("owner", "https://example.org")
+        with self.assertRaises(ValueError):
+            profiles.download(ticket, "https://example.org", bool)
