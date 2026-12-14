@@ -113,11 +113,15 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(
             r.getheader("Content-Type"), "application/x-apple-aspen-config"
         )
-        nonce = plistlib.loads(mobileconfig)["PayloadContent"]["Challenge"]
-        with patch("render_server.response_fields", return_value=(nonce, "a" * 40)):
-            self.assertEqual(call("/device/receive", post=True)[0].status, 301)
+        payload = plistlib.loads(mobileconfig)["PayloadContent"]
+        callback = urlsplit(payload["URL"]).path
+        self.assertEqual(call(callback, post=True)[0].status, 415)
+        self.assertEqual(call("/device/receive/" + "0" * 64, post=True)[0].status, 410)
+        with patch("render_server.response_fields", return_value="a" * 40) as parse:
+            self.assertEqual(call(callback, post=True)[0].status, 301)
+            parse.assert_called_once_with(b"{}", payload["Challenge"])
             self.assertEqual(call(path)[0].status, 410)
-            self.assertEqual(call("/device/receive", post=True)[0].status, 400)
+            self.assertEqual(call(callback, post=True)[0].status, 410)
         self.assertEqual(
             json.loads(call("/device/result", session, True, **headers)[1])["udid"],
             "a" * 40,

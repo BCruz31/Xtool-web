@@ -3,7 +3,7 @@
 import re
 import os
 import json
-from device_profile import Profiles, response_fields
+from device_profile import Profiles, response_fields, read_response
 from preview import preview, PreviewError
 import hmac
 import tempfile
@@ -285,20 +285,31 @@ def make_handler(service, token, probe=storage_probe):
 
         def do_POST(self):
             path = self.path
-            if path == "/device/receive":
-                # Settings runs outside Safari and has no browser cookie.
-                if not self.allowed(path, 20):
+            callback = re.fullmatch(r"/device/receive/([a-f0-9]{64})", path)
+            if callback:
+                self.close_connection = True
+                if not self.allowed("device-receive", 20):
                     return self.reply(429, {"error": "Try again later"})
                 try:
-                    size = int(self.headers["Content-Length"])
-                    if not 0 < size <= 65536 or "Transfer-Encoding" in self.headers:
-                        raise ValueError()
-                    nonce, udid = response_fields(self.rfile.read(size))
-                    profiles.receive(nonce, udid, sessions.valid)
-                except Exception:
+                    nonce = profiles.resolve(callback[1], sessions.valid)
+                except ValueError:
+                    return self.reply(410, {"error": "Start detection again"})
+                try:
+                    body = read_response(self.headers, self.rfile)
+                except (ValueError, OSError):
+                    return self.reply(400, {"error": "Incomplete device response"})
+                try:
+                    udid = response_fields(body, nonce)
+                except subprocess.SubprocessError:
                     return self.reply(
-                        400, {"error": "Invalid or expired device request"}
+                        415, {"error": "Could not verify device signature"}
                     )
+                except Exception:
+                    return self.reply(422, {"error": "Invalid device fields"})
+                try:
+                    profiles.receive(nonce, udid, sessions.valid)
+                except ValueError:
+                    return self.reply(410, {"error": "Start detection again"})
                 self.send_response(301)
                 self.send_header("Location", auth.ORIGIN + "/#device-return")
                 self.send_header("Cache-Control", "no-store")

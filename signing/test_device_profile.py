@@ -3,10 +3,24 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from device_profile import Profiles, response_fields
+from device_profile import Profiles, response_fields, read_response
+from email.message import Message
+from io import BytesIO
 
 
 class DeviceTests(unittest.TestCase):
+    def test_chunked(self):
+        headers = Message()
+        headers["Transfer-Encoding"] = "chunked"
+        data = b"2\r\nab\r\n1\r\nc\r\n0\r\n\r\n"
+        self.assertEqual(read_response(headers, BytesIO(data)), b"abc")
+        for bad in (data[:-1], b"10001\r\n", b"-1\r\n"):
+            with self.assertRaises(ValueError):
+                read_response(headers, BytesIO(bad))
+        headers["Content-Length"] = "3"
+        with self.assertRaises(ValueError):
+            read_response(headers, BytesIO(data))
+
     def test_exchange(self):
         profiles = Profiles()
         ticket = profiles.begin("owner")
@@ -40,28 +54,41 @@ class DeviceTests(unittest.TestCase):
                 check=True,
                 stderr=subprocess.DEVNULL,
             )
-            signed = subprocess.run(
-                [
-                    "openssl",
-                    "cms",
-                    "-sign",
-                    "-binary",
-                    "-nodetach",
-                    "-outform",
-                    "DER",
-                    "-signer",
-                    "c",
-                    "-inkey",
-                    "k",
-                ],
-                input=plistlib.dumps({"CHALLENGE": nonce, "UDID": udid}),
-                cwd=tmp,
-                check=True,
-                stdout=subprocess.PIPE,
-            ).stdout
-            self.assertEqual(response_fields(signed), (nonce, udid))
+
+            def sign(fields):
+                return subprocess.run(
+                    [
+                        "openssl",
+                        "cms",
+                        "-sign",
+                        "-binary",
+                        "-nodetach",
+                        "-outform",
+                        "DER",
+                        "-signer",
+                        "c",
+                        "-inkey",
+                        "k",
+                    ],
+                    input=plistlib.dumps(fields),
+                    cwd=tmp,
+                    check=True,
+                    stdout=subprocess.PIPE,
+                ).stdout
+
+            signed = sign({"CHALLENGE": nonce, "UDID": udid})
+            self.assertEqual(response_fields(signed, nonce), udid)
+            self.assertEqual(response_fields(sign({"UDID": udid}), nonce), udid)
+            self.assertEqual(
+                response_fields(
+                    sign({"Challenge": nonce.encode(), "UDID": udid.encode()}), nonce
+                ),
+                udid,
+            )
+            with self.assertRaises(ValueError):
+                response_fields(signed, "x" * 43)
             with self.assertRaises(subprocess.CalledProcessError):
-                response_fields(signed.replace(udid.encode(), b"A" * len(udid)))
+                response_fields(signed.replace(udid.encode(), b"A" * len(udid)), nonce)
         for challenge, valid in [(nonce, False), ("wrong", True)]:
             with self.assertRaises(ValueError):
                 profiles.receive(challenge, udid, lambda s: valid)

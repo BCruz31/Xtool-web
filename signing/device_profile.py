@@ -1,5 +1,6 @@
 """Temporary iOS Profile Service exchange. A UDID is a user input, never authentication."""
 
+import hashlib
 import plistlib
 import re
 import secrets
@@ -11,7 +12,49 @@ import uuid
 TTL = 480
 
 
-def response_fields(body):
+def callback_id(nonce):
+    return hashlib.sha256(nonce.encode("ascii")).hexdigest()
+
+
+def read_response(headers, stream):
+    limit = 65536
+    lengths = headers.get_all("Content-Length", [])
+    encodings = headers.get_all("Transfer-Encoding", [])
+
+    def read_exact(size):
+        data = stream.read(size)
+        if len(data) != size:
+            raise ValueError()
+        return data
+
+    if not encodings:
+        if len(lengths) != 1 or not re.fullmatch("[0-9]{1,6}", lengths[0]):
+            raise ValueError()
+        size = int(lengths[0])
+        if not 0 < size <= limit:
+            raise ValueError()
+        return read_exact(size)
+    if lengths or len(encodings) != 1 or encodings[0].lower() != "chunked":
+        raise ValueError()
+    body = bytearray()
+    for _ in range(257):
+        line = stream.readline(16)
+        if not re.fullmatch(rb"[a-fA-F0-9]{1,8}\r\n", line):
+            raise ValueError()
+        size = int(line, 16)
+        if len(body) + size > limit:
+            raise ValueError()
+        body.extend(read_exact(size))
+        if read_exact(2) != b"\r\n":
+            raise ValueError()
+        if not size:
+            if not body:
+                raise ValueError()
+            return bytes(body)
+    raise ValueError()
+
+
+def response_fields(body, expected):
     # Verify CMS integrity, without assuming a trusted chain or device identity.
     # Only the one-time challenge authorizes submitting the form value.
     result = subprocess.run(
@@ -24,12 +67,23 @@ def response_fields(body):
         check=True,
     )
     fields = plistlib.loads(result.stdout)
-    challenge, udid = fields["CHALLENGE"], fields["UDID"]
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge) or not re.fullmatch(
-        r"(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})", udid
-    ):
+    # The profile-specific callback already identifies a pending exchange.
+    # When iOS echoes the challenge, require it to match as well.
+    for key in ("CHALLENGE", "Challenge"):
+        if key in fields:
+            value = fields[key]
+            if isinstance(value, bytes):
+                value = value.decode("ascii")
+            if not isinstance(value, str) or not secrets.compare_digest(
+                value, expected
+            ):
+                raise ValueError()
+    udid = fields["UDID"]
+    if isinstance(udid, bytes):
+        udid = udid.decode("ascii")
+    if not re.fullmatch(r"(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})", udid):
         raise ValueError()
-    return challenge, udid
+    return udid
 
 
 class Profiles:
@@ -79,12 +133,24 @@ class Profiles:
                 "PayloadOrganization": "XTool Web",
                 "PayloadDescription": "Send this iPhone’s UDID to XTool Web to fill the device field. No device management.",
                 "PayloadContent": {
-                    "URL": origin + "/device/receive",
+                    "URL": origin + "/device/receive/" + callback_id(nonce),
                     "DeviceAttributes": ["UDID"],
                     "Challenge": nonce,
                 },
             }
         )
+
+    def resolve(self, token, valid):
+        with self.lock:
+            for login, (nonce, expires, value) in self.pending.items():
+                if (
+                    value is None
+                    and expires > time.monotonic()
+                    and secrets.compare_digest(callback_id(nonce), token)
+                    and valid(login)
+                ):
+                    return nonce
+        raise ValueError()
 
     def receive(self, nonce, udid, valid):
         with self.lock:
