@@ -92,12 +92,36 @@ class DeviceTests(unittest.TestCase):
         for challenge, valid in [(nonce, False), ("wrong", True)]:
             with self.assertRaises(ValueError):
                 profiles.receive(challenge, udid, lambda s: valid)
-        profiles.receive(nonce, udid, lambda s: s == "owner")
+        receipt = profiles.receive(nonce, udid, lambda s: s == "owner")
         with self.assertRaises(ValueError):
             profiles.receive(nonce, udid, lambda s: True)
         self.assertEqual(profiles.take("other"), {"state": "expired"})
         self.assertEqual(profiles.take("owner")["udid"], udid)
         self.assertEqual(profiles.take("owner"), {"state": "expired"})
+
+        self.assertEqual(profiles.redeem(receipt, bool)["udid"], udid)
+        self.assertEqual(profiles.redeem(receipt, bool)["state"], "expired")
+
+    def test_return_lifetime(self):
+        profiles = Profiles()
+        for action in ("logout", "expire", "replace", "cancel"):
+            ticket = profiles.begin("owner")
+            nonce = plistlib.loads(
+                profiles.download(ticket, "https://example.org", bool)
+            )["PayloadContent"]["Challenge"]
+            receipt = profiles.receive(nonce, "a" * 40, bool)
+            if action == "replace":
+                profiles.begin("owner")
+            if action == "cancel":
+                profiles.clear("owner")
+            with patch(
+                "device_profile.time.monotonic",
+                return_value=10**12 if action == "expire" else 0,
+            ):
+                self.assertEqual(
+                    profiles.redeem(receipt, lambda _: action != "logout")["state"],
+                    "expired",
+                )
 
     def test_expiration_and_cancel(self):
         profiles = Profiles()

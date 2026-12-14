@@ -91,9 +91,13 @@ class Profiles:
         self.lock = threading.Lock()
         self.pending = {}
         self.downloads = {}
+        self.returns = {}
 
     def clear(self, login, challenge=None):
         with self.lock:
+            receipt = self.returns.get(login)
+            if receipt and (challenge is None or receipt[0] == challenge):
+                del self.returns[login]
             entry = self.pending.get(login)
             if entry and (challenge is None or entry[0] == challenge):
                 del self.pending[login]
@@ -103,6 +107,7 @@ class Profiles:
         nonce = secrets.token_urlsafe(32)
         ticket = secrets.token_urlsafe(32)
         with self.lock:
+            self.returns.pop(login, None)
             self.downloads[login] = (ticket, time.monotonic() + 120)
             self.pending[login] = (nonce, time.monotonic() + TTL, None)
         timer = threading.Timer(TTL, self.clear, args=(login, nonce))
@@ -163,8 +168,24 @@ class Profiles:
                 ):
                     self.downloads.pop(login, None)
                     self.pending[login] = (key, expires, udid)
-                    return
+                    # Settings may reopen Studio in another browser after
+                    # the initiating tab has already collected its result.
+                    receipt = secrets.token_urlsafe(32)
+                    self.returns[login] = (key, expires, receipt, udid)
+                    return receipt
         raise ValueError()
+
+    def redeem(self, receipt, valid):
+        # Called only after owner authentication and CSRF validation.
+        if isinstance(receipt, str) and re.fullmatch(r"[A-Za-z0-9_-]{43}", receipt):
+            with self.lock:
+                for login, (_, expires, key, udid) in self.returns.items():
+                    if secrets.compare_digest(key, receipt):
+                        del self.returns[login]
+                        if expires > time.monotonic() and valid(login):
+                            return {"state": "received", "udid": udid}
+                        break
+        return {"state": "expired"}
 
     def take(self, login):
         with self.lock:

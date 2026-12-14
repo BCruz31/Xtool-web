@@ -460,11 +460,11 @@ $("beginDevice").onclick = async () => {
     $("beginDevice").disabled = false;
   }
 };
-async function receiveDevice() {
+async function receiveDevice(receipt) {
   if (busy || $("getDevice").disabled) return;
   $("getDevice").disabled = true;
   try {
-    const result = await request("/device/result");
+    const result = await request("/device/result", { receipt });
     if (result.state === "received") {
       fillDevice(result.udid);
       deviceSteps(
@@ -480,7 +480,7 @@ async function receiveDevice() {
     } else
       deviceSteps(
         false,
-        "No pending result. Check the original Safari tab or start again.",
+        "Check the UDID field in the tab where you started. If it’s empty, tap Check for my UDID there. Detection expires after eight minutes.",
       );
   } catch {
     deviceSteps(true, "Couldn’t check this request. Try again.");
@@ -488,7 +488,7 @@ async function receiveDevice() {
     $("getDevice").disabled = false;
   }
 }
-$("getDevice").onclick = receiveDevice;
+$("getDevice").onclick = () => receiveDevice();
 $("cancelDevice").onclick = async () => {
   try {
     await request("/device/cancel");
@@ -504,7 +504,12 @@ $("cancelDevice").onclick = async () => {
 document.onvisibilitychange = () => {
   if (detecting && !document.hidden) receiveDevice();
 };
-if (typeof location !== "undefined" && location.hash === "#device-return") {
-  history.replaceState(null, "", "/");
-  receiveDevice();
+if (typeof location !== "undefined") {
+  const match = location.hash.match(
+    /^#device-return(?:=([A-Za-z0-9_-]{43}))?$/,
+  );
+  if (match) {
+    history.replaceState(null, "", "/");
+    receiveDevice(match[1]);
+  }
 }

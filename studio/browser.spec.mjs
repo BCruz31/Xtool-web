@@ -85,3 +85,35 @@ test("Pages entry directs sign-in to Render", () => {
     "https://xtool-signing.onrender.com/auth/github",
   );
 });
+
+test("Settings return uses a one-time receipt and clears it from the URL", async ({
+  page,
+}) => {
+  const origin = "https://xtool-signing.onrender.com";
+  const receipt = "x".repeat(43);
+  await page.route(origin + "/**", (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname;
+    if (req.method() === "GET")
+      return route.fulfill({
+        path: "studio/" + (path === "/" ? "owner.html" : path.slice(1)),
+      });
+    if (path === "/device/result") {
+      expect(req.postDataJSON()).toEqual({ receipt });
+      expect(req.headers()["x-xtool-csrf"]).toBe("1");
+      return route.fulfill({
+        json: { state: "received", udid: "00008110-123456789ABCDEF0" },
+      });
+    }
+    return route.fulfill({
+      json: {
+        storage: "passed",
+        checks: { vault_configuration: "passed" },
+        artifacts: [],
+      },
+    });
+  });
+  await page.goto(origin + "/#device-return=" + receipt);
+  await expect(page.locator("#udid")).toHaveValue("00008110-123456789ABCDEF0");
+  await expect(page).toHaveURL(origin + "/");
+});

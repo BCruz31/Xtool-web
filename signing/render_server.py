@@ -307,11 +307,11 @@ def make_handler(service, token, probe=storage_probe):
                 except Exception:
                     return self.reply(422, {"error": "Invalid device fields"})
                 try:
-                    profiles.receive(nonce, udid, sessions.valid)
+                    receipt = profiles.receive(nonce, udid, sessions.valid)
                 except ValueError:
                     return self.reply(410, {"error": "Start detection again"})
                 self.send_response(301)
-                self.send_header("Location", auth.ORIGIN + "/#device-return")
+                self.send_header("Location", auth.ORIGIN + "/#device-return=" + receipt)
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return
@@ -381,6 +381,10 @@ def make_handler(service, token, probe=storage_probe):
                         },
                     )
                 if path == "/device/result":
+                    if "receipt" in data:
+                        return self.reply(
+                            200, profiles.redeem(data["receipt"], sessions.valid)
+                        )
                     return self.reply(200, profiles.take(login))
                 if path == "/device/cancel":
                     profiles.clear(login)

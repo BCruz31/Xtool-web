@@ -47,14 +47,14 @@ class OwnerTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-        def call(path, cookie="", post=False, **headers):
+        def call(path, cookie="", post=False, data=None, **headers):
             with_client = http.client.HTTPConnection(
                 "127.0.0.1", server.server_port, timeout=3
             )
             with_client.request(
                 "POST" if post else "GET",
                 path,
-                b"{}" if post else None,
+                json.dumps(data or {}).encode() if post else None,
                 {"Cookie": cookie, **headers},
             )
             r = with_client.getresponse()
@@ -118,7 +118,21 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(call(callback, post=True)[0].status, 415)
         self.assertEqual(call("/device/receive/" + "0" * 64, post=True)[0].status, 410)
         with patch("render_server.response_fields", return_value="a" * 40) as parse:
-            self.assertEqual(call(callback, post=True)[0].status, 301)
+            redirect = call(callback, post=True)[0]
+            self.assertEqual(redirect.status, 301)
+            fragment = urlsplit(redirect.getheader("Location")).fragment
+            self.assertRegex(fragment, r"^device-return=[A-Za-z0-9_-]{43}$")
+            data = {"receipt": fragment.split("=")[1]}
+            self.assertEqual(
+                call("/device/result", "", True, data, **headers)[0].status, 401
+            )
+            self.assertEqual(call("/device/result", session, True, data)[0].status, 403)
+            self.assertEqual(
+                json.loads(call("/device/result", session, True, data, **headers)[1])[
+                    "udid"
+                ],
+                "a" * 40,
+            )
             parse.assert_called_once_with(b"{}", payload["Challenge"])
             self.assertEqual(call(path)[0].status, 410)
             self.assertEqual(call(callback, post=True)[0].status, 410)
