@@ -9,6 +9,53 @@ from api import Service, handler
 
 
 class ApiTests(unittest.TestCase):
+    def test_device_selection(self):
+        for answer, expected in [
+            ({"index": 0}, "index:0"),
+            ({"udid": "a" * 40}, "a" * 40),
+        ]:
+            waiting = threading.Event()
+            received = []
+
+            def sign(binary, source, output, credentials, event, code, **kwargs):
+                self.assertEqual(credentials["udid"], "")
+                event(
+                    "device_required", devices=["My phone"] if "index" in answer else []
+                )
+                waiting.set()
+                received.append(code())
+
+            service = Service("mock", lambda *_: None, sign, lambda _: "signed")
+            job = {
+                "id": service.start(
+                    dict(
+                        consent=True,
+                        key="imports/" + "a" * 36 + ".ipa",
+                        appleID="test",
+                        password="test",
+                        deviceName="iPhone",
+                    )
+                )
+            }
+            self.assertTrue(waiting.wait(2))
+            for bad in [
+                {"index": 1},
+                {"index": -1},
+                {"index": False},
+                {"udid": "bad\nvalue"},
+            ]:
+                with self.assertRaises(ValueError):
+                    service.action("device", {**job, **bad})
+            service.action("device", {**job, **answer})
+            with self.assertRaises(ValueError):
+                service.action("device", {**job, **answer})
+            for _ in range(100):
+                if service.action("status", job)["done"]:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(received, [expected])
+            self.assertEqual(service.action("status", job)["devices"], [])
+
     def test_authenticated_session(self):
         def download(key, path):
             path.write_bytes(b"input")

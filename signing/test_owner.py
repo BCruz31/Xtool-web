@@ -96,36 +96,9 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(
             call("/signing/ready", session, True, **headers)[0].status, 200
         )
-        path = "/device/xtool.mobileconfig"
-        self.assertEqual(call(path)[0].status, 303)
-        self.assertEqual(call("/device/begin", session, True)[0].status, 403)
-        path = json.loads(call("/device/begin", session, True, **headers)[1])["profile"]
-        self.assertEqual(
-            call(path.replace(path.split("/")[2], "a" * 43))[0].status, 410
-        )
-        with patch(
-            "device_profile.time.monotonic", return_value=time.monotonic() + 121
-        ):
-            self.assertEqual(call(path)[0].status, 410)
-        self.assertEqual(call(path, session)[0].status, 200)
-        r, mobileconfig = call(path)
-        self.assertEqual(r.status, 200)
-        self.assertEqual(
-            r.getheader("Content-Type"), "application/x-apple-aspen-config"
-        )
-        payload = plistlib.loads(mobileconfig)["PayloadContent"]
-        callback = urlsplit(payload["URL"]).path
-        self.assertEqual(call(callback, post=True)[0].status, 415)
-        self.assertEqual(call("/device/receive/" + "0" * 64, post=True)[0].status, 410)
-        with patch("render_server.response_fields", return_value="a" * 40) as parse:
-            self.assertEqual(call(callback, post=True)[0].status, 301)
-            parse.assert_called_once_with(b"{}", payload["Challenge"])
-            self.assertEqual(call(path)[0].status, 410)
-            self.assertEqual(call(callback, post=True)[0].status, 410)
-        self.assertEqual(
-            json.loads(call("/device/result", session, True, **headers)[1])["udid"],
-            "a" * 40,
-        )
+        self.assertEqual(call("/device/xtool.mobileconfig", session)[0].status, 404)
+        self.assertEqual(call("/device/begin", session, True, **headers)[0].status, 404)
+        self.assertEqual(call("/signing/device", session, True)[0].status, 403)
         with patch("render_server.r2_client") as factory:
             client = factory.return_value
             client.head_object.return_value = {

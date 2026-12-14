@@ -175,10 +175,11 @@ li {
 .detect ol {
   font-size: 16px;
 }
-#cancelDevice {
-  background: white;
-  color: #2148a0;
+#phones button {
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+  text-align: left;
 }
-#deviceStatus:not(:empty) {
-  font-weight: 600;
+#picker {
+  margin-block: 16px;
 }

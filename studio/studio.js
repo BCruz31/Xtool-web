@@ -17,8 +17,6 @@ let ready = false,
   key = null,
   id = null;
 function gate() {
-  $("device").disabled = busy;
-  $("detect").hidden = busy;
   $("fields").disabled = !ready || busy || !key;
   $("cancel").disabled = !busy || !id;
 }
@@ -107,7 +105,8 @@ async function check() {
     )
       throw Error("Storage unavailable");
     ready = true;
-    $("notice").textContent = "Private storage and identity vault verified.";
+    $("notice").textContent =
+      "Connected to XTool · Private storage and signing vault verified.";
     gate();
   } catch (e) {
     $("notice").textContent = e.message + ". Signing is paused.";
@@ -254,6 +253,31 @@ function render(s) {
   if (s.stage === "team_required" && $("team").hidden)
     $("teams").replaceChildren(...s.teams.map((t) => new Option(t, t)));
   $("team").hidden = s.stage !== "team_required" || s.done;
+  if (s.stage === "finding_devices")
+    $("status").textContent =
+      "Looking up registered devices on your free Apple team…";
+  if (s.stage === "device_required" && !s.done) {
+    $("status").textContent =
+      "Apple authenticated · Choose a device within two minutes.";
+    if ($("picker").hidden) {
+      $("picker").hidden = false;
+      $("manual").open = !s.devices.length;
+      $("deviceMessage").textContent = s.lookupFailed
+        ? "Apple’s device list was unavailable. Enter a UDID or cancel and try again."
+        : s.devices.length
+          ? "Tap your phone to sign. Check the last four characters if names match."
+          : "No registered iPhones found on this team. Safari can’t read a new phone’s UDID. Paste or scan it once to register it.";
+      $("phones").replaceChildren(
+        ...s.devices.map((label, index) => {
+          const b = document.createElement("button");
+          b.textContent = "Sign for " + label;
+          b.onclick = () => chooseDevice({ index });
+          return b;
+        }),
+      );
+      $("picker").scrollIntoView({ block: "center" });
+    }
+  } else $("picker").hidden = true;
   if (s.done) {
     busy = false;
     $("links").disabled = s.stage !== "complete";
@@ -283,8 +307,7 @@ $("start").onsubmit = async (e) => {
     key,
     appleID: $("appleID").value.trim(),
     password: $("password").value,
-    udid: $("udid").value.trim(),
-    deviceName: $("deviceName").value.trim() || "iPhone",
+    deviceName: "iPhone",
     consent: $("consent").checked,
   };
   $("password").value = "";
@@ -359,9 +382,7 @@ function fillDevice(text) {
       "Copy just one full UDID, or crop the photo to the UDID line and try again.",
     );
   $("udid").value = ids[0].length === 25 ? ids[0].toUpperCase() : ids[0];
-  const name = text.match(/^\s*Device name[ \t]*:[ \t]*([^\r\n]{1,60})$/im);
-  if (name && $("deviceName").value === "iPhone")
-    $("deviceName").value = name[1].trim();
+
   $("scanStatus").textContent =
     "Found a UDID. Check every character against your device before signing.";
 }
@@ -437,74 +458,18 @@ $("photo").onchange = async () => {
   }
 };
 
-let detecting = false;
-function deviceSteps(active, message) {
-  detecting = active;
-  $("beginDevice").hidden = active;
-  $("profileSteps").hidden = !active;
-  $("deviceStatus").textContent = message;
-}
-$("beginDevice").onclick = async () => {
-  if (busy) return;
-  $("beginDevice").disabled = true;
+async function chooseDevice(choice) {
   try {
-    const { profile } = await request("/device/begin");
-    $("profileDownload").href = profile;
-    deviceSteps(
-      true,
-      "Download within two minutes. Keep this link private. Return to this tab after approval.",
-    );
+    await request("device", { id, ...choice });
+    $("picker").hidden = true;
+    $("udid").value = "";
+    $("status").textContent = "Provisioning your iPhone…";
   } catch {
-    deviceSteps(false, "Couldn’t start detection. Try again in a minute.");
-  } finally {
-    $("beginDevice").disabled = false;
-  }
-};
-async function receiveDevice() {
-  if (busy || $("getDevice").disabled) return;
-  $("getDevice").disabled = true;
-  try {
-    const result = await request("/device/result");
-    if (result.state === "received") {
-      fillDevice(result.udid);
-      deviceSteps(
-        false,
-        "UDID filled below. Review it before signing. Remove the XTool profile in Settings if it remains listed.",
-      );
-      $("udid").scrollIntoView({ block: "center" });
-    } else if (result.state === "waiting") {
-      deviceSteps(
-        true,
-        "Waiting for iOS. After approving the profile, tap Check for my UDID.",
-      );
-    } else
-      deviceSteps(
-        false,
-        "No pending result. Check the original Safari tab or start again.",
-      );
-  } catch {
-    deviceSteps(true, "Couldn’t check this request. Try again.");
-  } finally {
-    $("getDevice").disabled = false;
+    $("status").textContent =
+      "Unable to select this device. Check the identifier or restart signing.";
   }
 }
-$("getDevice").onclick = receiveDevice;
-$("cancelDevice").onclick = async () => {
-  try {
-    await request("/device/cancel");
-    deviceSteps(
-      false,
-      "Detection canceled. Discard the downloaded profile in Settings.",
-    );
-  } catch {
-    $("deviceStatus").textContent =
-      "Couldn’t cancel. The request expires within eight minutes.";
-  }
+$("register").onsubmit = (event) => {
+  event.preventDefault();
+  if (!$("photo").disabled) chooseDevice({ udid: $("udid").value.trim() });
 };
-document.onvisibilitychange = () => {
-  if (detecting && !document.hidden) receiveDevice();
-};
-if (typeof location !== "undefined" && location.hash === "#device-return") {
-  history.replaceState(null, "", "/");
-  receiveDevice();
-}

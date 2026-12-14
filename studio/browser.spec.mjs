@@ -10,7 +10,8 @@ test.use({
 });
 test("owner flow on a phone", async ({ page }) => {
   const origin = "https://xtool-signing.onrender.com";
-  let verified = false;
+  let verified = false,
+    selected = false;
   const calls = [];
   await page.route(origin + "/**", async (route) => {
     const req = route.request(),
@@ -24,26 +25,33 @@ test("owner flow on a phone", async ({ page }) => {
     expect(req.headers().authorization).toBeUndefined();
     const data = req.postDataJSON();
     const responses = {
-      begin: {
-        state: "waiting",
-        profile: "/device/fixture/xtool.mobileconfig",
-      },
-      result: { state: "received", udid: "00008110-123456789ABCDEF0" },
       ready: { storage: "passed", checks: { vault_configuration: "passed" } },
       inventory: data.cursor
         ? { artifacts: [{ key: "fixture", uploaded: new Date(), bytes: 2048 }] }
         : { artifacts: [], cursor: "page2" },
       preview: { name: "LEGACY", version: "1", bundle: "org.app" },
       start: { id: "job" },
-      status: verified
-        ? { done: true, stage: "complete" }
-        : { done: false, stage: "two_factor_required" },
+      device: {},
+      status: !verified
+        ? { done: false, stage: "two_factor_required" }
+        : selected
+          ? { done: true, stage: "complete" }
+          : {
+              done: false,
+              stage: "device_required",
+              devices: ["My iPhone · ••••ABC1"],
+            },
       "2fa": {},
       links: {
         download: "https://example.com/signed",
         manifest: origin + "/manifest/test.plist",
       },
     };
+    if (path.endsWith("/start")) expect(data.udid).toBeUndefined();
+    if (path.endsWith("/device")) {
+      expect(data).toEqual({ id: "job", index: 0 });
+      selected = true;
+    }
     if (path.endsWith("/2fa")) verified = true;
     return route.fulfill({ json: responses[path.split("/").pop()] });
   });
@@ -52,18 +60,14 @@ test("owner flow on a phone", async ({ page }) => {
   await page.getByRole("button", { name: /LEGACY/ }).click();
   await page.fill("#appleID", "test@example.com");
   await page.fill("#password", "fixture");
-  await page.getByRole("button", { name: "Detect my UDID" }).click();
-  await expect(
-    page.getByRole("link", { name: "Download UDID profile" }),
-  ).toHaveAttribute("href", "/device/fixture/xtool.mobileconfig");
-  await page.getByRole("button", { name: "Check for my UDID" }).click();
-  await expect(page.locator("#udid")).toHaveValue("00008110-123456789ABCDEF0");
+  await expect(page.getByText("Download UDID profile")).toHaveCount(0);
   expect(calls).not.toContain("/signing/start");
   await page.check("#consent");
-  await page.getByText("Authenticate and sign").click();
+  await page.getByText("Sign in and find devices").click();
   await expect(page.locator("#password")).toHaveValue("");
   await page.fill("#code", "123456");
   await page.getByRole("button", { name: "Verify", exact: true }).click();
+  await page.getByRole("button", { name: /Sign for My iPhone/ }).click();
   await page.locator("#links").click();
   await expect(page.locator("#install")).toHaveAttribute(
     "href",

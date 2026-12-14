@@ -37,100 +37,15 @@
         your Apple password and verification code in memory. Your signing
         identity is stored encrypted. Consider a secondary Apple Account.
       </p>
-      <div class="detect" id="detect">
-        <strong>Using only your iPhone?</strong>
+      <div class="detect">
+        <strong>Find my iPhone on Apple’s developer team</strong>
         <p>
-          Open this page in Safari. This optional, unsigned profile requests
-          only your UDID. After you approve it in Settings, iOS sends that
-          identifier to this XTool server. It stays in memory until retrieved or
-          for up to eight minutes. This does not register your device with Apple
-          yet.
+          After sign-in, choose a registered phone to sign for. No configuration
+          profile is needed. If this is your first registration, you’ll need the
+          iPhone’s UDID.
         </p>
-        <button id="beginDevice">Detect my UDID</button>
-        <div id="profileSteps" hidden>
-          <a id="profileDownload" rel="noreferrer">Download UDID profile</a>
-          <ol>
-            <li>
-              Tap Allow, then open Settings → Profile Downloaded. You can also
-              look in General → VPN &amp; Device Management.
-            </li>
-            <li>
-              Check the profile is “XTool Web – UDID only” from
-              xtool-signing.onrender.com. It’s unsigned. Cancel if you see
-              device management, certificates, VPN settings or an unfamiliar
-              address.
-            </li>
-            <li>
-              If you agree, tap Install and follow iOS prompts. Enter your
-              passcode only in Settings. Return to this Safari tab within eight
-              minutes.
-            </li>
-          </ol>
-          <button id="getDevice">Check for my UDID</button>
-          <button id="cancelDevice">Cancel detection</button>
-        </div>
-        <p role="status" id="deviceStatus"></p>
       </div>
-      <details>
-        <summary>Other ways to find your UDID</summary>
-        <p>
-          The UDID identifies the phone Apple will register. Safari can’t detect
-          it automatically. Settings → General → About shows a serial number,
-          which won’t work here.
-        </p>
-        <ol>
-          <li>
-            Connect the iPhone to a Mac or Windows PC with a cable. Unlock it
-            and tap Trust if prompted.
-          </li>
-          <li>
-            On Mac, select your iPhone in Finder and click the device details
-            below its name until UDID appears. On Windows, open Apple Devices,
-            select your phone and click its serial number to reveal the UDID.
-          </li>
-          <li>
-            Copy the UDID or photograph just that line. If it’s already in
-            Photos, use Live Text to copy it, then tap Paste UDID below.
-          </li>
-        </ol>
-        <p>
-          Use the email for your Apple Account and type the password yourself.
-          The device name is just a label. You can leave it as iPhone.
-        </p>
-      </details>
       <form id="start" autocomplete="off">
-        <fieldset id="device">
-          <label
-            >iPhone UDID<input
-              required
-              id="udid"
-              pattern="(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40})"
-              autocapitalize="none"
-              spellcheck="false"
-              placeholder="Paste or scan below"
-          /></label>
-          <div class="tools">
-            <button type="button" id="paste">Paste UDID</button>
-            <button type="button" id="scan">Scan photo</button>
-          </div>
-          <input
-            hidden
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            id="photo"
-          />
-          <p class="hint">
-            Choose a cropped photo of the UDID. The image stays on your device.
-            Never include passwords or verification codes.
-          </p>
-          <p id="scanStatus" role="status"></p>
-          <details>
-            <summary>Device name (optional)</summary>
-            <label
-              >Device name<input id="deviceName" value="iPhone" maxlength="60"
-            /></label>
-          </details>
-        </fieldset>
         <fieldset id="fields" disabled>
           <label
             >Apple Account<input
@@ -153,7 +68,7 @@
             registration and provisioning on my free personal team. Existing
             certificates will never be revoked.</label
           >
-          <button>Authenticate and sign</button>
+          <button>Sign in and find devices</button>
         </fieldset>
       </form>
       <p id="status" role="status"></p>
@@ -172,6 +87,68 @@
         <label>Personal team<select id="teams"></select></label
         ><button>Use this team</button>
       </form>
+
+      <div id="picker" hidden class="detect">
+        <strong>Choose where to install</strong>
+        <p id="deviceMessage"></p>
+        <div id="phones"></div>
+        <details id="manual">
+          <summary>Register another iPhone</summary>
+          <form id="register" autocomplete="off">
+            <fieldset id="device">
+              <label
+                >iPhone UDID<input
+                  required
+                  id="udid"
+                  pattern="(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40})"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="Paste or scan below"
+              /></label>
+              <div class="tools">
+                <button type="button" id="paste">Paste UDID</button>
+                <button type="button" id="scan">Scan photo</button>
+              </div>
+              <input
+                hidden
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                id="photo"
+              />
+              <p class="hint">
+                Choose a cropped photo of the UDID. The image stays on your
+                device. Never include passwords or verification codes.
+              </p>
+              <p id="scanStatus" role="status"></p>
+              <button>Register this iPhone and sign</button>
+            </fieldset>
+          </form>
+          <details>
+            <summary>Where can I find the UDID?</summary>
+            <p>
+              The UDID identifies the phone Apple will register. Safari can’t
+              detect it automatically. Settings → General → About shows a serial
+              number, which won’t work here.
+            </p>
+            <ol>
+              <li>
+                Connect the iPhone to a Mac or Windows PC with a cable. Unlock
+                it and tap Trust if prompted.
+              </li>
+              <li>
+                On Mac, select your iPhone in Finder and click the device
+                details below its name until UDID appears. On Windows, open
+                Apple Devices, select your phone and click its serial number to
+                reveal the UDID.
+              </li>
+              <li>
+                Copy the UDID or photograph just that line. If it’s already in
+                Photos, use Live Text to copy it, then tap Paste UDID below.
+              </li>
+            </ol>
+          </details>
+        </details>
+      </div>
       <button id="cancel" disabled>Cancel signing</button>
     </section>
     <section>

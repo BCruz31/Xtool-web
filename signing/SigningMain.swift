@@ -1,5 +1,6 @@
 import Foundation
 import XKit
+import DeveloperAPI
 import Dependencies
 
 struct WebSigningInfoManager: SigningInfoManager {
@@ -40,6 +41,43 @@ func emit(_ event: String, _ fields: [String: String] = [:]) {
     }
 }
 
+func validUDID(_ value: String) -> Bool {
+    value.range(of: #"^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40})\z"#, options: .regularExpression) != nil
+}
+
+// Mirror XTool's DSDevicesListCommand. Only labels and indices leave the signer.
+func choosePhone(_ context: SigningContext, name: String) async throws -> SigningContext.TargetDevice {
+    let client = context.developerAPIClient
+    var phones: [SigningContext.TargetDevice] = []
+    var unavailable = false
+    emit("finding_devices")
+    do {
+        let devices = try await DeveloperAPIPages(\.links.next) {
+            try await client.devicesGetCollection().ok.body.json
+        }.map(\.data).reduce(into: [], +=)
+        for device in devices {
+            guard let a = device.attributes, let id = a.udid, validUDID(id),
+                  (a.status?.value1?.rawValue ?? a.status?.value2) != "DISABLED",
+                  (a.deviceClass?.value1?.rawValue ?? a.deviceClass?.value2) == "IPHONE" ||
+                    (a.deviceClass == nil && (a.platform?.value1?.rawValue ?? a.platform?.value2) == "IOS")
+            else { continue }
+            let label = [a.name, a.model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            phones.append(.init(udid: id, name: label.isEmpty ? "iPhone" : String(label.prefix(80))))
+        }
+    } catch {
+        unavailable = true
+    }
+    let labels = phones.map { "\($0.name) · ••••\($0.udid.suffix(4))" }
+    let data = try JSONEncoder().encode(labels)
+    emit("device_required", ["labels": String(decoding: data, as: UTF8.self), "lookup": unavailable ? "failed" : "ok"])
+    guard let reply = readLine() else { throw SigningFailure.invalidInput }
+    if reply.hasPrefix("index:"), let index = Int(reply.dropFirst(6)), phones.indices.contains(index) {
+        return phones[index]
+    }
+    guard validUDID(reply) else { throw SigningFailure.invalidInput }
+    return .init(udid: reply, name: name)
+}
+
 final class WebTwoFactor: TwoFactorAuthDelegate {
     func fetchCode() async -> String? {
         emit("two_factor_required")
@@ -54,6 +92,8 @@ enum XToolWebSigningMain {
     static func main() async throws {
         if CommandLine.arguments == ["xtool", "--web-self-test"] ||
             CommandLine.arguments.dropFirst().elementsEqual(["--web-self-test"]) {
+            guard validUDID("00008110-123456789ABCDEF0"), validUDID(String(repeating: "a", count: 40)),
+                  !validUDID("index:0") else { throw SigningFailure.invalidInput }
             emit("self_test_passed")
             return
         }
@@ -65,7 +105,7 @@ enum XToolWebSigningMain {
             guard let line = readLine(), line.utf8.count <= 16384 else { throw SigningFailure.invalidInput }
             let request = try JSONDecoder().decode(SigningRequest.self, from: Data(line.utf8))
             guard !request.appleID.isEmpty, !request.password.isEmpty,
-                  request.udid.range(of: "^[0-9a-fA-F-]{24,40}$", options: .regularExpression) != nil,
+                  request.udid.isEmpty || validUDID(request.udid),
                   !request.deviceName.isEmpty else { throw SigningFailure.invalidInput }
             let app = URL(fileURLWithPath: request.appPath).standardizedFileURL
             guard app.pathExtension == "app",
@@ -93,9 +133,14 @@ enum XToolWebSigningMain {
             } else {
                 throw SigningFailure.teamSelectionRequired
             }
-            let context = SigningContext(
-                auth: .xcode(.init(loginToken: token, teamID: team.id)),
-                targetDevice: .init(udid: request.udid, name: request.deviceName))
+            let base = SigningContext(auth: .xcode(.init(loginToken: token, teamID: team.id)))
+            let target: SigningContext.TargetDevice
+            if request.udid.isEmpty {
+                target = try await choosePhone(base, name: request.deviceName)
+            } else {
+                target = .init(udid: request.udid, name: request.deviceName)
+            }
+            let context = SigningContext(auth: base.auth, targetDevice: target)
             emit("provisioning")
             let signer = AutoSigner(context: context, confirmRevocation: { _ in
                 emit("revocation_blocked")

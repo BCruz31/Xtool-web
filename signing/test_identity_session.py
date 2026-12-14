@@ -25,6 +25,10 @@ from pathlib import Path
 r=json.loads(input())
 def emit(event,**fields):
     print("XTOOL_WEB "+json.dumps(dict(event=event,**fields)),flush=True)
+if not r["udid"]:
+    emit("finding_devices")
+    emit("device_required", labels=json.dumps(["Phone"]), lookup="ok")
+    assert input()=="index:0"
 emit("identity_load",identity="team-a")
 reply=input()
 if reply=="missing":
@@ -45,6 +49,13 @@ emit("signed")
                      lambda e:None,lambda:None,timeout=5,vault=vault or self.vault)
         with zipfile.ZipFile(out) as z:
             return z.read("Payload/Test.app/embedded.mobileprovision")
+    def test_registered_phone(self):
+        events = []
+        sign_session(self.mock,self.source,self.root/"phone.ipa",
+                     dict(appleID="test", password="fixture", udid="", deviceName="iPhone"),
+                     lambda event, **data: events.append((event,data)),lambda:"index:0",timeout=5,vault=self.vault)
+        self.assertIn(("device_required",dict(devices=["Phone"],lookup_failed=False)),events)
+
     def test_reuse_and_isolation(self):
         self.assertEqual(self.run_job("first","one"),b"missing")
         self.assertEqual(self.run_job("FIRST","two",IdentityVault(self.r2,b"k"*32)),b"c2lnbmluZy1pZGVudGl0eQ==")

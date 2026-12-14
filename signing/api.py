@@ -22,6 +22,8 @@ class Job:
         self.codes = queue.Queue(maxsize=1)
         self.done = False
         self.teams = []
+        self.devices = []
+        self.lookup_failed = False
 
 class Service:
     def __init__(self, binary, download=download_artifact, sign=sign_session, upload=return_signed_ipa):
@@ -37,7 +39,10 @@ class Service:
             raise ValueError("Invalid artifact")
         credentials = {}
         for k in ("appleID","password","udid","deviceName"):
-            v = data.get(k)
+            v = data.get(k, "" if k == "udid" else None)
+            if k == "udid" and v == "":
+                credentials[k] = ""
+                continue
             if not isinstance(v,str) or not 0 < len(v) <= 1024:
                 raise ValueError("Invalid credentials")
             credentials[k] = v
@@ -54,10 +59,12 @@ class Service:
         return job.id
 
     def run(self, job, key, credentials):
-        def stage(value, teams=None):
+        def stage(value, teams=None, devices=None, lookup_failed=False):
             with self.lock:
                 job.stage = value
                 job.teams = teams or []
+                job.devices = devices or []
+                job.lookup_failed = lookup_failed
         def code():
             try:
                 return job.codes.get(timeout=120)
@@ -88,13 +95,26 @@ class Service:
             if not j or data.get("id") != j.id:
                 raise KeyError("Unknown session")
             if action == "status":
-                return {"id":j.id,"stage":j.stage,"done":j.done,"key":j.key,"teams":j.teams}
+                return {"id":j.id,"stage":j.stage,"done":j.done,"key":j.key,"teams":j.teams,"devices":j.devices,"lookupFailed":j.lookup_failed}
             if j.done:
                 raise ValueError("Session finished")
             if action == "cancel":
                 j.cancel.set()
                 try: j.codes.put_nowait(None)
                 except queue.Full: pass
+            elif action == "device":
+                if j.stage != "device_required" or j.cancel.is_set():
+                    raise ValueError("Device selection unavailable")
+                index, udid = data.get("index"), data.get("udid")
+                if type(index) is int and 0 <= index < len(j.devices) and udid is None:
+                    reply = f"index:{index}"
+                elif index is None and isinstance(udid, str) and re.fullmatch(r"(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})", udid):
+                    reply = udid
+                else:
+                    raise ValueError("Invalid device selection")
+                j.codes.put_nowait(reply)
+                j.devices = []
+                j.stage = "provisioning"
             elif action == "team":
                 if j.stage != "team_required" or data.get("teamID") not in j.teams or j.cancel.is_set():
                     raise ValueError("Invalid selection")

@@ -3,7 +3,6 @@
 import re
 import os
 import json
-from device_profile import Profiles, response_fields, read_response
 from preview import preview, PreviewError
 import hmac
 import tempfile
@@ -33,6 +32,7 @@ ROUTES = {
     for x in (
         "start",
         "team",
+        "device",
         "status",
         "2fa",
         "cancel",
@@ -95,7 +95,6 @@ def storage_probe():
 
 def make_handler(service, token, probe=storage_probe):
     sessions = auth.Sessions()
-    profiles = Profiles()
     lock = threading.Lock()
     limits = {}
     tickets = {}
@@ -206,21 +205,6 @@ def make_handler(service, token, probe=storage_probe):
                     {"ok": True, "revision": os.getenv("RENDER_GIT_COMMIT", "")[:12]},
                 )
             login = self.cookie(LOGIN)
-            match = re.fullmatch(
-                r"/device/([A-Za-z0-9_-]{43})/xtool[.]mobileconfig", path
-            )
-            if path == "/device/xtool.mobileconfig":
-                return self.redirect("/#device-return")
-            if match:
-                try:
-                    profile = profiles.download(match[1], auth.ORIGIN, sessions.valid)
-                except (KeyError, ValueError):
-                    return self.send_bytes(
-                        "text/plain; charset=utf-8",
-                        b"Profile link expired. Return to the original XTool tab, cancel detection and tap Detect my UDID again.",
-                        410,
-                    )
-                return self.send_bytes("application/x-apple-aspen-config", profile)
             if path in ("/auth/github", "/auth/github/callback"):
                 if not self.allowed("oauth", 30):
                     return self.reply(429, {"error": "Try again in a minute"})
@@ -285,42 +269,7 @@ def make_handler(service, token, probe=storage_probe):
 
         def do_POST(self):
             path = self.path
-            callback = re.fullmatch(r"/device/receive/([a-f0-9]{64})", path)
-            if callback:
-                self.close_connection = True
-                if not self.allowed("device-receive", 20):
-                    return self.reply(429, {"error": "Try again later"})
-                try:
-                    nonce = profiles.resolve(callback[1], sessions.valid)
-                except ValueError:
-                    return self.reply(410, {"error": "Start detection again"})
-                try:
-                    body = read_response(self.headers, self.rfile)
-                except (ValueError, OSError):
-                    return self.reply(400, {"error": "Incomplete device response"})
-                try:
-                    udid = response_fields(body, nonce)
-                except subprocess.SubprocessError:
-                    return self.reply(
-                        415, {"error": "Could not verify device signature"}
-                    )
-                except Exception:
-                    return self.reply(422, {"error": "Invalid device fields"})
-                try:
-                    profiles.receive(nonce, udid, sessions.valid)
-                except ValueError:
-                    return self.reply(410, {"error": "Start detection again"})
-                self.send_response(301)
-                self.send_header("Location", auth.ORIGIN + "/#device-return")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                return
-            if path not in ROUTES | UPLOAD | {
-                "/logout",
-                "/device/begin",
-                "/device/result",
-                "/device/cancel",
-            }:
+            if path not in ROUTES | UPLOAD | {"/logout"}:
                 return self.reply(404, {"error": "Not found"})
             login = self.cookie(LOGIN)
             backend = (
@@ -341,13 +290,11 @@ def make_handler(service, token, probe=storage_probe):
                 ):
                     return self.reply(403, {"error": "Forbidden"})
             if path == "/logout":
-                profiles.clear(login)
                 sessions.logout(login)
                 return self.redirect("/", **{LOGIN: ""})
             if not self.allowed(
                 path,
                 {
-                    "/device/begin": 5,
                     "/signing/start": 5,
                     "/signing/ready": 6,
                     "/signing/2fa": 8,
@@ -371,20 +318,6 @@ def make_handler(service, token, probe=storage_probe):
                 data = json.loads(body)
                 if not isinstance(data, dict):
                     raise ValueError()
-                if path == "/device/begin":
-                    ticket = profiles.begin(login)
-                    return self.reply(
-                        200,
-                        {
-                            "state": "waiting",
-                            "profile": f"/device/{ticket}/xtool.mobileconfig",
-                        },
-                    )
-                if path == "/device/result":
-                    return self.reply(200, profiles.take(login))
-                if path == "/device/cancel":
-                    profiles.clear(login)
-                    return self.reply(200, {"state": "canceled"})
                 if action == "ready":
                     checks = probe() or {}
                     storage = all(

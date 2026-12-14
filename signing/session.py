@@ -74,6 +74,17 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
                     if name == "revocation_blocked":
                         on_event(name)
                         raise RuntimeError("Certificate replacement blocked")
+                    if name == "device_required":
+                        labels = json.loads(event["labels"])
+                        if not isinstance(labels, list) or not all(isinstance(v, str) and len(v) <= 512 for v in labels):
+                            raise ValueError("Invalid device list")
+                        on_event(name, devices=labels, lookup_failed=event.get("lookup") == "failed")
+                        choice = get_code()
+                        if not isinstance(choice, str) or not choice.isascii() or not choice.isprintable():
+                            raise ValueError("Device selection canceled")
+                        proc.stdin.write(choice + "\n")
+                        proc.stdin.flush()
+                        continue
                     if name == "team_required":
                         teams = event["ids"].split(",")
                         if not all(t.isascii() and t.isalnum() and len(t)<=64 for t in teams):
@@ -85,7 +96,7 @@ def sign_session(binary, source, output, credentials, on_event, get_code, cancel
                         proc.stdin.write(choice + "\n")
                         proc.stdin.flush()
                         continue
-                    if name not in {"authenticating", "two_factor_required", "authenticated",
+                    if name not in {"finding_devices", "authenticating", "two_factor_required", "authenticated",
                                     "provisioning", "provisioned", "signed", "failed"}:
                         continue
                     on_event(name)
